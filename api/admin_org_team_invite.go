@@ -257,6 +257,7 @@ func (h *ApiHandler) AdminOrgTeamInvite(gc *gin.Context) {
 	})
 
 	if txErr != nil {
+		fmt.Printf(txErr.Error())
 		debugf(txErr.Error())
 		apiRequest.Error(
 			txErr.Code,
