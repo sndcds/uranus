@@ -5,18 +5,32 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// GetChoosableStates returns the available states for a country.
+//
+// Purpose:
+//   - Accepts a country code through the country query parameter.
+//   - Returns states ordered alphabetically by name.
+//   - Includes the country code and number of returned states in the response.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetChoosableStates(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "choosable-states")
+	apiRequest := api_utils.NewRequest(gc, "get-choosable-states")
 	ctx := gc.Request.Context()
 
-	countryCode := gc.DefaultQuery("country-code", "")
-	apiRequest.SetMeta("country_code", countryCode)
+	countryCode, ok := apiRequest.RequiredQuery(gc, "country")
+	if !ok {
+		return
+	}
 
-	query := fmt.Sprintf(
-		`SELECT code, name FROM %s.state WHERE country = $1 ORDER BY name`,
+	query := fmt.Sprintf(`
+		SELECT code, name
+		FROM %s.state
+		WHERE country = $1
+		ORDER BY name`,
 		h.DbSchema,
 	)
 
@@ -28,18 +42,16 @@ func (h *ApiHandler) GetChoosableStates(gc *gin.Context) {
 	defer rows.Close()
 
 	type State struct {
-		Code *string `json:"state_code"`
-		Name *string `json:"state_name"`
+		Code *string `json:"code"`
+		Name *string `json:"name"`
 	}
 
 	var states []State
 
 	for rows.Next() {
 		var state State
-		if err := rows.Scan(
-			&state.Code,
-			&state.Name,
-		); err != nil {
+		err := rows.Scan(&state.Code, &state.Name)
+		if err != nil {
 			apiRequest.DatabaseError()
 			return
 		}
@@ -51,6 +63,12 @@ func (h *ApiHandler) GetChoosableStates(gc *gin.Context) {
 		return
 	}
 
-	apiRequest.SetMeta("state_count", len(states))
-	apiRequest.Success(http.StatusOK, states)
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{
+			"country":     countryCode,
+			"states":      states,
+			"state_count": len(states),
+		},
+	)
 }

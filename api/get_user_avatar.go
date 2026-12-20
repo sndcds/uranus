@@ -8,17 +8,26 @@ import (
 	"path/filepath"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// GetUserAvatar serves a user's profile image in the requested size.
+//
+// Purpose:
+//   - Returns the user's profile image in WebP format.
+//   - Supports image sizes of 64, 128, 256, and 512 pixels.
+//   - Defaults to 256 pixels when no size is specified.
+//   - Returns an error if the requested image is unavailable.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetUserAvatar(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-user-avatar")
+	apiRequest := api_utils.NewRequest(gc, "get-user-avatar")
 	size := ParamIntDefault(gc, "size", 256)
 
-	userUuid := gc.Param("userUuid")
-	if userUuid == "" {
-		apiRequest.Error(http.StatusBadRequest, "invalid userUuid")
+	userUuid, ok := apiRequest.RequiredParam(gc, "userUuid")
+	if !ok {
 		return
 	}
 
@@ -29,6 +38,8 @@ func (h *ApiHandler) GetUserAvatar(gc *gin.Context) {
 
 	imageDir := app.UranusInstance.Config.ProfileImageDir
 	imagePath := filepath.Join(imageDir, fmt.Sprintf("profile_img_%s_%d.webp", userUuid, size))
+
+	debugf("imagePath: %s", imagePath)
 
 	file, err := os.Open(imagePath)
 	if err != nil {

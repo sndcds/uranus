@@ -1,4 +1,3 @@
-// File: admin_get_organization_member_permissions.go
 package api
 
 import (
@@ -8,32 +7,34 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
-// Permission note:
-// - Caller must be authenticated
-// - Caller must have PermManagePermissions for the given organization
-// - Endpoint returns the permission bitmask of an organization member
-//
-// Permission check enforced via GetUserOrganizationPermissions.
-// Verified: 2026-01-11, Roald
+// Purpose: Retrieves the permission bitmask and display name of a specific member
+// of the specified organization.
+// Returns the member's user UUID, display name, and organization permissions.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires an authenticated user.
+//   - Requires UserPermManagePermissions for the specified organization.
+//   - Enforced by CheckOrgPermissionTx within the database transaction.
+//   - Verifies that the requested member belongs to the specified organization.
 
 func (h *ApiHandler) AdminGetOrgMemberPermissions(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-org-member-permissions")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-org-member-permissions")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	memberUuid := gc.Param("memberUuid")
-	if memberUuid == "" {
-		apiRequest.Required("memberUuid is required")
+	memberUuid, ok := apiRequest.RequiredParam(gc, "memberUuid")
+	if !ok {
 		return
 	}
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
 
@@ -42,7 +43,8 @@ func (h *ApiHandler) AdminGetOrgMemberPermissions(gc *gin.Context) {
 	var permissions int64
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		txErr := h.CheckOrgPermissionTx(gc, tx, userUuid, orgUuid, app.UserPermManagePermissions)
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, orgUuid, app.UserPermManagePermissions)
 		if txErr != nil {
 			return txErr
 		}
@@ -50,15 +52,22 @@ func (h *ApiHandler) AdminGetOrgMemberPermissions(gc *gin.Context) {
 		userIdQuery := fmt.Sprintf(`
 			SELECT oml.user_uuid, u.display_name
 			FROM %s.organization_member_link oml
-			JOIN %s.user u ON u.uuid = oml.user_uuid
-			WHERE oml.org_uuid = $1::uuid AND oml.user_uuid = $2::uuid`,
+			JOIN %s.user u
+				ON u.uuid = oml.user_uuid
+			WHERE oml.org_uuid = $1::uuid
+			    AND oml.user_uuid = $2::uuid
+				AND oml.has_joined = TRUE`,
 			h.DbSchema, h.DbSchema)
-		err := tx.QueryRow(ctx, userIdQuery, orgUuid, memberUuid).Scan(&memberUserUuid, &memberUserDisplayName)
+		err := tx.QueryRow(
+			ctx, userIdQuery, orgUuid, memberUuid).Scan(
+			&memberUserUuid, &memberUserDisplayName)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return &ApiTxError{
 					Code: http.StatusNotFound,
-					Err:  fmt.Errorf("No member with uuid %s found in organization with uuid: %s", memberUuid, orgUuid),
+					Err: fmt.Errorf(
+						"No member with uuid %s found in organization with uuid: %s",
+						memberUuid, orgUuid),
 				}
 			}
 			return &ApiTxError{
@@ -67,8 +76,12 @@ func (h *ApiHandler) AdminGetOrgMemberPermissions(gc *gin.Context) {
 			}
 		}
 
-		query := fmt.Sprintf(
-			`SELECT permissions FROM %s.user_organization_link WHERE user_uuid = $1::uuid AND org_uuid = $2::uuid`,
+		query := fmt.Sprintf(`
+			SELECT permissions
+				FROM %s.organization_member_link
+		   	WHERE user_uuid = $1::uuid
+		   	    AND org_uuid = $2::uuid
+				AND has_joined = TRUE`,
 			h.DbSchema)
 
 		err = tx.QueryRow(ctx, query, memberUserUuid, orgUuid).Scan(&permissions)
@@ -76,7 +89,9 @@ func (h *ApiHandler) AdminGetOrgMemberPermissions(gc *gin.Context) {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return &ApiTxError{
 					Code: http.StatusNotFound,
-					Err:  fmt.Errorf("No permissions found for user with uuid: %s in organization with uuid: %s", memberUserUuid, orgUuid),
+					Err: fmt.Errorf(
+						"No permissions found for user with uuid: %s in organization with uuid: %s",
+						memberUserUuid, orgUuid),
 				}
 			}
 			return &ApiTxError{
@@ -89,11 +104,13 @@ func (h *ApiHandler) AdminGetOrgMemberPermissions(gc *gin.Context) {
 	})
 
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, "")
 		return
 	}
 
-	apiRequest.Success(http.StatusOK,
+	apiRequest.Success(
+		http.StatusOK,
 		gin.H{
 			"user_uuid":         memberUserUuid,
 			"user_display_name": memberUserDisplayName,

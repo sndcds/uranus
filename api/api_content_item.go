@@ -12,8 +12,11 @@ import (
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 // LoadContentItem prepares a source for an authorized organization editor.
 // It uses the existing pool and permissions; it does not persist or render content.
+
 func (h *ApiHandler) LoadContentItem(
 	gc *gin.Context,
 	orgUuid string,

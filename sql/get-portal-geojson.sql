@@ -9,7 +9,7 @@ SELECT jsonb_build_object(
     )
 ) AS geojson
 
-FROM {{schema}}.portal2 p
+FROM {{schema}}.portal p
 
 LEFT JOIN {{schema}}.portal_geometry pg
     ON (
@@ -26,4 +26,4 @@ LEFT JOIN {{schema}}.portal_geometry pg
     )
 
 WHERE p.uuid = $1::uuid
-    AND pg.geometry IS NOT NULL;
+    AND pg.geometry IS NOT NULL

@@ -7,27 +7,36 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// PermissionNote: User must be authenticated.
-// The SQL query already filters events so that only events belonging to organizations
-// the authenticated user is linked to via `user_organization_link` are returned.
-// No additional permission checks are required in Go for access to the event list.
-// Purpose: Returns the dashboard list of events for a given organization.
-// PermissionChecks: Handled entirely by the SQL query.
-// Verified: 2026-01-12, Roald
+// Purpose: Retrieves the dashboard event list for the specified organization,
+// including event dates, venues, spaces, categories, and event permissions.
+// Supports optionally including past occurrences through the include_past
+// query parameter. Returns the user's organization permissions as metadata.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires an authenticated user.
+//   - Event visibility is filtered by SqlAdminGetOrgEvents using the
+//     authenticated user's UUID.
+//   - Organization permissions are retrieved through GetUserOrgPermissionsTx.
+//   - No additional event-list permission check is performed in Go.
+
+// TODO:
+//   - Add limit and offset for pagination
+//   - Add month, year, quarter
 
 func (h *ApiHandler) AdminGetOrgEvents(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-user-org-event-list")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-org-events")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Error(http.StatusBadRequest, "invalid orgUuid")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
 
@@ -53,56 +62,56 @@ func (h *ApiHandler) AdminGetOrgEvents(gc *gin.Context) {
 		var eventTypesData []byte
 
 		for rows.Next() {
-			var e model.AdminListEvent
+			var event model.AdminListEvent
 			err := rows.Scan(
-				&e.Uuid,
-				&e.DateUuid,
-				&e.ReleaseStatus,
-				&e.ReleaseDate,
-				&e.Categories,
+				&event.Uuid,
+				&event.DateUuid,
+				&event.ReleaseStatus,
+				&event.ReleaseDate,
+				&event.Categories,
 				&eventTypesData,
-				&e.Title,
-				&e.Subtitle,
-				&e.ImageUuid,
-				&e.ImageUrl,
-				&e.OnlineLink,
-				&e.OrgUuid,
-				&e.OrgName,
-				&e.OrgCity,
-				&e.VenueUuid,
-				&e.VenueName,
-				&e.VenueCity,
-				&e.SpaceUuid,
-				&e.SpaceName,
+				&event.Title,
+				&event.Subtitle,
+				&event.ImageUuid,
+				&event.ImageUrl,
+				&event.OnlineLink,
+				&event.OrgUuid,
+				&event.OrgName,
+				&event.OrgCity,
+				&event.VenueUuid,
+				&event.VenueName,
+				&event.VenueCity,
+				&event.SpaceUuid,
+				&event.SpaceName,
 
-				&e.StartDate,
-				&e.StartTime,
-				&e.EndDate,
-				&e.EndTime,
+				&event.StartDate,
+				&event.StartTime,
+				&event.EndDate,
+				&event.EndTime,
 
-				&e.CanEditEvent,
-				&e.CanDeleteEvent,
-				&e.CanReleaseEvent,
-				&e.CanViewEventInsights,
-				&e.SeriesTotal,
-				&e.SeriesIndex,
-				&e.UpcomingDatesCount,
-				&e.NextDate,
-				&e.ContentLanguage,
-				&e.Languages,
-				&e.DescriptionLength,
-				&e.SummaryLength,
-				&e.ImageCount,
-				&e.TagCount,
-				&e.LinkCount,
-				&e.HasRegistration,
-				&e.HasTicket,
-				&e.TicketFlags,
-				&e.PriceType,
-				&e.MinPrice,
-				&e.MaxPrice,
-				&e.Currency,
-				&e.AllDay,
+				&event.CanEditEvent,
+				&event.CanDeleteEvent,
+				&event.CanReleaseEvent,
+				&event.CanViewEventInsights,
+				&event.SeriesTotal,
+				&event.SeriesIndex,
+				&event.UpcomingDatesCount,
+				&event.NextDate,
+				&event.ContentLanguage,
+				&event.Languages,
+				&event.DescriptionLength,
+				&event.SummaryLength,
+				&event.ImageCount,
+				&event.TagCount,
+				&event.LinkCount,
+				&event.HasRegistration,
+				&event.HasTicket,
+				&event.TicketFlags,
+				&event.PriceType,
+				&event.MinPrice,
+				&event.MaxPrice,
+				&event.Currency,
+				&event.AllDay,
 			)
 			if err != nil {
 				return &ApiTxError{
@@ -111,9 +120,9 @@ func (h *ApiHandler) AdminGetOrgEvents(gc *gin.Context) {
 				}
 			}
 			if len(eventTypesData) > 0 {
-				_ = json.Unmarshal(eventTypesData, &e.EventTypes)
+				_ = json.Unmarshal(eventTypesData, &event.EventTypes)
 			}
-			events = append(events, e)
+			events = append(events, event)
 		}
 
 		if err := rows.Err(); err != nil {
@@ -132,12 +141,15 @@ func (h *ApiHandler) AdminGetOrgEvents(gc *gin.Context) {
 	})
 
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
 
 	canAddEvent := orgPermissions.Has(app.UserPermAddEvent)
+
 	apiRequest.SetMeta("can_add_event", canAddEvent)
-	apiRequest.SetMeta("total_events", len(events))
-	apiRequest.Success(http.StatusOK, events)
+	apiRequest.SetMeta("event_date_count", len(events))
+
+	apiRequest.Success(http.StatusOK, gin.H{"events": events})
 }

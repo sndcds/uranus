@@ -5,12 +5,14 @@ INSERT INTO {{schema}}.organization_partner_request (
     message,
     status
 )
+
 SELECT
     $1::uuid,
     $2::uuid,
     $3::uuid,
     $4,
     'pending'
+
 WHERE EXISTS (
     SELECT 1
     FROM {{schema}}.organization o

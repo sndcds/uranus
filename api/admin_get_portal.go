@@ -4,25 +4,29 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// PermissionNote: User must be authenticated.
-// PermissionChecks: Enforced in SQL; no additional checks needed in Go.
-// Verified: 2026-05-10, Roald
+// Purpose: Retrieves the specified portal and its configuration.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires the user to be authenticated.
+//   - Enforced in SQL for the specified portal; no additional checks needed in Go.
 
 func (h *ApiHandler) AdminGetPortal(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-portal")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-portal")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	portalUuid := gc.Param("portalUuid")
-	if portalUuid == "" {
-		apiRequest.Required("portalUuid is required")
+	portalUuid, ok := apiRequest.RequiredParam(gc, "portalUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("portal_uuid", portalUuid)
 
 	query := app.UranusInstance.SqlAdminGetPortal
@@ -32,20 +36,23 @@ func (h *ApiHandler) AdminGetPortal(gc *gin.Context) {
 	portal.Uuid = portalUuid
 	err := row.Scan(
 		&portal.OrgUuid,
+		&portal.Slug,
 		&portal.Name,
 		&portal.Description,
-		&portal.SpatialFilterMode,
-		&portal.PreFilter,
-		&portal.Geometry,
-		&portal.Style,
-		&portal.Header,
-		&portal.Footer,
-	)
+		&portal.Filter,
+		&portal.Config,
+		&portal.GeometryUuid,
+		&portal.GeographicFilter,
+		&portal.OrgFilter)
+
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
 
-	apiRequest.Success(http.StatusOK, portal, "portal loaded successfully")
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{"portal": portal},
+		"portal loaded successfully")
 }

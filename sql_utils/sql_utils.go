@@ -7,8 +7,9 @@ import (
 	"strings"
 
 	"github.com/lib/pq"
-	"github.com/sndcds/grains/grains_uuid"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
+	"github.com/sndcds/uranus/model"
 )
 
 // BuildSanitizedIlikeCondition sanitizes a search string and appends an ILIKE condition
@@ -50,6 +51,21 @@ func BuildSanitizedIlikeCondition(
 	return argIndex + 1, nil
 }
 
+// BuildSanitizedIlikeConditions appends parameterized ILIKE conditions for
+// comma-separated search terms.
+//
+// Purpose:
+//   - Splits the input string into individual search terms.
+//   - Trims whitespace and skips empty terms.
+//   - Sanitizes each search pattern using SanitizeSearchPattern.
+//   - Creates parameterized ILIKE conditions joined with OR.
+//   - Appends the sanitized patterns to the query arguments.
+//   - Appends the combined condition to the supplied conditions slice.
+//   - Advances the SQL parameter index for each search term.
+//   - Returns an error if a search pattern is invalid.
+//
+// Status: Active
+// Tested: Not verified
 func BuildSanitizedIlikeConditions(
 	inputStr string,
 	columnExpr string,
@@ -344,7 +360,7 @@ func BuildColumnInUuidCondition(
 	}
 
 	for _, uuid := range uuids {
-		if !grains_uuid.IsValidUuidv7(uuid) {
+		if !uuid7_utils.IsValidUuidv7(uuid) {
 			return argIndex, fmt.Errorf("invalid uuid: %s", uuid)
 		}
 	}
@@ -687,6 +703,39 @@ func BuildGeoRadiusCondition(
 	)
 	*args = append(*args, lon, lat, radius)
 	return startIndex + 3, nil
+}
+
+func BuildGeoBBoxCondition(
+	bbox *model.BBox,
+	columnExpr string,
+	startIndex int,
+	conditions *[]string,
+	args *[]interface{},
+) (int, error) {
+
+	if bbox == nil {
+		return startIndex, nil
+	}
+
+	*conditions = append(*conditions,
+		fmt.Sprintf(
+			"ST_Intersects(%s, ST_MakeEnvelope($%d, $%d, $%d, $%d, 4326))",
+			columnExpr,
+			startIndex,
+			startIndex+1,
+			startIndex+2,
+			startIndex+3,
+		),
+	)
+
+	*args = append(*args,
+		bbox.MinLon,
+		bbox.MinLat,
+		bbox.MaxLon,
+		bbox.MaxLat,
+	)
+
+	return startIndex + 4, nil
 }
 
 func BuildJSONArrayIntCondition(

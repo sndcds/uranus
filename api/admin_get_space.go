@@ -6,27 +6,27 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// PermissionNote: User must be authenticated.
+// TODO: Docs
+
+// Permission note: User must be authenticated.
 // The endpoint returns space details only if the authenticated user
 // is linked to the space (via the SQL query).
-// PermissionChecks: Enforced in SQL; no additional checks needed in Go.
+// Permission checks: Enforced in SQL; no additional checks needed in Go.
 // Verified: 2026-01-12, Roald
 
 func (h *ApiHandler) AdminGetSpace(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-space")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-space")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	spaceUuid := gc.Param("spaceUuid")
-	if spaceUuid == "" {
-		apiRequest.Required("spaceUuid is required")
-		return
-	}
+	spaceUuid, ok := apiRequest.RequiredParam(gc, "spaceUuid")
+	if !ok { return }
+
 	apiRequest.SetMeta("space_uuid", spaceUuid)
 
 	var space model.Space
@@ -76,7 +76,7 @@ func (h *ApiHandler) AdminGetSpace(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Message)
 		return
 	}

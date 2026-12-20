@@ -7,15 +7,17 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 // AdminPreviewSocialPost reads current content and account metadata only. All
 // results are buffered until the transaction succeeds; no partial preview is sent.
 func (h *ApiHandler) AdminPreviewSocialPost(gc *gin.Context) {
-	request := grains_api.NewRequest(gc, "admin-preview-social-post")
+	request := api_utils.NewRequest(gc, "admin-preview-social-post")
 	if !app.ValidUuid(h.userUuid(gc)) {
 		request.Error(http.StatusUnauthorized, "authentication required")
 		return

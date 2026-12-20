@@ -5,26 +5,38 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// GetPortalGeoJSON returns the geographic data of a portal as a GeoJSON object.
+//
+// Purpose:
+//   - Requires a portal UUID as a request parameter.
+//   - Optionally filters the geographic data by a portal geometry UUID.
+//   - Returns the portal's geographic features as GeoJSON.
+//   - Includes the configured API URL as response metadata.
+//   - Returns Not Found if the portal does not exist.
+//
+// Status: Active
+// Tested: Vrified
 func (h *ApiHandler) GetPortalGeoJSON(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-portal-geojson")
+	apiRequest := api_utils.NewRequest(gc, "get-portal-geojson")
 	ctx := gc.Request.Context()
 
-	apiRequest.SetMeta("api_url", h.Config.BaseApiUrl)
-
-	portalUuid := gc.Param("uuid")
-	if portalUuid == "" {
-		apiRequest.Error(http.StatusBadRequest, "portal uuid is required")
+	portalUuid, ok := apiRequest.RequiredParam(gc, "portalIdentifier")
+	if !ok {
+		return
+	}
+	if !app.ValidUuid(portalUuid) {
+		apiRequest.Error(http.StatusBadRequest, "parameter portalIdentifier must be a valid UUID")
 		return
 	}
 
 	portalGeometryUuid := gc.Query("geometry")
-
-	apiRequest.SetMeta("portal", portalUuid)
-	apiRequest.SetMeta("geometry", portalGeometryUuid)
+	if portalGeometryUuid != "" {
+		apiRequest.SetMeta("geometry", portalGeometryUuid)
+	}
 
 	var geojson map[string]interface{}
 
@@ -46,7 +58,7 @@ func (h *ApiHandler) GetPortalGeoJSON(gc *gin.Context) {
 			return
 		}
 
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}

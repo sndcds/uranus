@@ -6,21 +6,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminGetOrgTeam(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-org-team")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-org-team")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Error(http.StatusBadRequest, "orgUuid is required")
-		return
-	}
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok { return }
 
 	members := []model.OrgMember{}
 	invitedMembers := []model.InvitedOrgMember{}
@@ -44,22 +43,21 @@ func (h *ApiHandler) AdminGetOrgTeam(gc *gin.Context) {
 		defer memberRows.Close()
 
 		for memberRows.Next() {
-			var m model.OrgMember
+			var member model.OrgMember
 			err := memberRows.Scan(
-				&m.UserUuid,
-				&m.Email,
-				&m.Username,
-				&m.DisplayName,
-				&m.LastActiveAt,
-				&m.JoinedAt,
-				&m.PermissionsMissing,
+				&member.UserUuid,
+				&member.Email,
+				&member.Username,
+				&member.DisplayName,
+				&member.LastActiveAt,
+				&member.JoinedAt,
 			)
 			if err != nil {
 				return ApiErrInternal("%s", err.Error())
 			}
 
-			m.AvatarUrl = h.getAvatarURL(m.UserUuid)
-			members = append(members, m)
+			member.AvatarUrl = h.getAvatarURL(member.UserUuid)
+			members = append(members, member)
 		}
 
 		if err := memberRows.Err(); err != nil {
@@ -78,9 +76,12 @@ func (h *ApiHandler) AdminGetOrgTeam(gc *gin.Context) {
 				u.email,
 				u.display_name
 			FROM %s.organization_member_link oml
-			JOIN %s.user iu ON iu.uuid = oml.invited_by_user_uuid
-			JOIN %s.user u ON u.uuid = oml.user_uuid
-			WHERE oml.org_uuid = $1 AND has_joined = FALSE`,
+			JOIN %s.user iu
+				ON iu.uuid = oml.invited_by_user_uuid
+			JOIN %s.user u
+				ON u.uuid = oml.user_uuid
+			WHERE oml.org_uuid = $1
+				AND has_joined = FALSE`,
 			h.DbSchema, h.DbSchema, h.DbSchema)
 
 		rows, err := tx.Query(ctx, invitedMemberQuery, orgUuid)
@@ -108,6 +109,7 @@ func (h *ApiHandler) AdminGetOrgTeam(gc *gin.Context) {
 	})
 
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

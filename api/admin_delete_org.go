@@ -5,11 +5,27 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	"github.com/jackc/pgx/v5"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Deletes the specified organization and all associated data, including
+// venues, spaces, events and other organization-related records, through PostgreSQL
+// cascading deletes, after verifying the user's password.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires the authenticated user to re-enter their password.
+//   - Requires UserPermDeleteOrg for the specified organization.
+
+// TODO:
+//	 - Implement validation by email for extended security. System should send an
+//     email to the user with a number code. ....
+
 func (h *ApiHandler) AdminDeleteOrg(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-delete-org")
+	apiRequest := api_utils.NewRequest(gc, "admin-delete-org")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -19,24 +35,45 @@ func (h *ApiHandler) AdminDeleteOrg(gc *gin.Context) {
 		return
 	}
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("org_uuid", orgUuid)
 
-	query := fmt.Sprintf(`DELETE FROM %s.organization WHERE uuid = $1::uuid`, h.DbSchema)
-	cmdTag, err := h.DbPool.Exec(ctx, query, orgUuid)
-	if err != nil {
-		debugf(err.Error())
-		apiRequest.SetMeta("error", err.Error())
-		apiRequest.Error(http.StatusInternalServerError, "failed to delete organization")
-		return
-	}
+	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
+		// Check organization permissions
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, orgUuid, app.UserPermDeleteOrg,
+		)
+		if txErr != nil {
+			return txErr
+		}
 
-	if cmdTag.RowsAffected() == 0 {
-		apiRequest.Error(http.StatusNotFound, "organization not found")
+		query := fmt.Sprintf(
+			`DELETE FROM %s.organization WHERE uuid = $1::uuid`,
+			h.DbSchema,
+		)
+
+		cmdTag, err := tx.Exec(ctx, query, orgUuid)
+		if err != nil {
+			return TxInternalError(err)
+		}
+
+		if cmdTag.RowsAffected() == 0 {
+			return &ApiTxError{
+				Code: http.StatusNotFound,
+				Err:  fmt.Errorf("organization not found"),
+			}
+		}
+
+		return nil
+	})
+
+	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
+		apiRequest.Error(txErr.Code, txErr.Message)
 		return
 	}
 

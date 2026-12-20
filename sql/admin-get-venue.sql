@@ -19,9 +19,17 @@ SELECT
     ST_Y(v.point) AS lat,
     v.scope,
     img.images
+
 FROM {{schema}}.venue v
-JOIN {{schema}}.organization o ON o.uuid = v.org_uuid
-JOIN {{schema}}.user_organization_link uol ON uol.org_uuid = o.uuid AND uol.user_uuid = $2::uuid
+
+JOIN {{schema}}.organization o
+    ON o.uuid = v.org_uuid
+
+JOIN {{schema}}.organization_member_link oml
+    ON oml.org_uuid = o.uuid
+    AND oml.user_uuid = $2::uuid
+    AND oml.has_joined = TRUE
+
 LEFT JOIN LATERAL(
     SELECT COALESCE(
         jsonb_object_agg(
@@ -38,10 +46,14 @@ LEFT JOIN LATERAL(
         ),
         '{}'::jsonb
     ) AS images
+
     FROM {{schema}}.pluto_image_link pil
+
     JOIN {{schema}}.pluto_image pi
-    ON pi.uuid = pil.pluto_image_uuid
+        ON pi.uuid = pil.pluto_image_uuid
+
     WHERE pil.context = 'venue'
-    AND pil.context_uuid = v.uuid
+        AND pil.context_uuid = v.uuid
 ) img ON true
+
 WHERE v.uuid = $1::uuid

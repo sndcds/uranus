@@ -20,6 +20,8 @@ var (
 	queries   map[string]affectedQueries
 )
 
+// TODO: Docs
+
 func RefreshEventProjections(
 	ctx context.Context,
 	tx pgx.Tx,

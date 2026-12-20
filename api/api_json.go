@@ -6,6 +6,8 @@ import (
 	"io/ioutil"
 )
 
+// TODO: Docs
+
 // ReadJSONFile reads a JSON file from disk and unmarshals it into a Go data structure.
 // Returns the data as interface{} (can be map or slice) or an error.
 func ReadJSONFile(filePath string) (interface{}, error) {

@@ -13,11 +13,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
+
+// TODO: Docs
 
 func (h *ApiHandler) RegisterSocialPostRoutes(admin *gin.RouterGroup) {
 	h.RegisterSocialPublicationRoutes(admin)
@@ -105,9 +107,9 @@ func (p *socialPostInput) validate(create bool) string {
 	return ""
 }
 
-func decodeSocialPost(gc *gin.Context, apiRequest *grains_api.Request, create bool) *socialPostInput {
+func decodeSocialPost(gc *gin.Context, apiRequest *api_utils.Request, create bool) *socialPostInput {
 	var payload *socialPostInput
-	if err := grains_api.BindJSONStrict(gc, &payload); err != nil || payload == nil {
+	if err := api_utils.BindJSONStrict(gc, &payload); err != nil || payload == nil {
 		apiRequest.PayloadError()
 		return nil
 	}
@@ -118,10 +120,10 @@ func decodeSocialPost(gc *gin.Context, apiRequest *grains_api.Request, create bo
 	return payload
 }
 
-func socialPostUuid(gc *gin.Context, apiRequest *grains_api.Request) (string, bool) {
+func socialPostUuid(gc *gin.Context, apiRequest *api_utils.Request) (string, bool) {
 	postUuid := gc.Param("uuid")
 	if !app.ValidUuid(postUuid) {
-		apiRequest.Error(http.StatusBadRequest, "uuid must be a valid UUID")
+		apiRequest.Error(http.StatusBadRequest, "parameter uuid is invalid")
 		return "", false
 	}
 	return postUuid, true
@@ -147,7 +149,7 @@ func socialPostDBError(err error) *ApiTxError {
 	return &ApiTxError{Code: http.StatusInternalServerError, Message: "internal server error"}
 }
 
-func socialPostRespondError(apiRequest *grains_api.Request, err *ApiTxError) {
+func socialPostRespondError(apiRequest *api_utils.Request, err *ApiTxError) {
 	if err.Code >= http.StatusInternalServerError {
 		apiRequest.InternalServerError()
 	} else {
@@ -214,7 +216,7 @@ func (h *ApiHandler) updateSocialPostTargets(gc *gin.Context, tx pgx.Tx, postUui
 		return socialPostDBError(err)
 	}
 	for _, accountUuid := range accounts {
-		targetUuid, err := grains_uuid.Uuidv7String()
+		targetUuid, err := uuid7_utils.Uuidv7String()
 		if err != nil {
 			return socialPostDBError(err)
 		}

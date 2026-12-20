@@ -1,62 +1,65 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
+	"github.com/sndcds/uranus/model"
 )
 
-// TODO: Review code
-
+// GetChoosableOrgVenues returns the available venues for an organization.
+//
+// Purpose:
+//   - Returns the list of selectable venues.
+//   - Filters venues by organization.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetChoosableOrgVenues(gc *gin.Context) {
+	apiRequest := api_utils.NewRequest(gc, "get-choosable-org-venues")
 	ctx := gc.Request.Context()
 
-	organizationId, ok := ParamInt(gc, "organizationId")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
 	if !ok {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": "organizationId required"})
 		return
 	}
 
-	query := app.UranusInstance.SqlChoosableOrgVenues
-	rows, err := h.DbPool.Query(ctx, query, organizationId)
+	query := app.UranusInstance.SqlGetChoosableOrgVenues
+	rows, err := h.DbPool.Query(ctx, query, orgUuid)
 	if err != nil {
-		gc.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		debugf(err.Error())
+		apiRequest.InternalServerError()
 		return
 	}
 	defer rows.Close()
 
-	// TODO: Rename temp struct
-	type Venue struct {
-		Id   int64   `json:"id"`
-		Name *string `json:"name"`
-	}
-
-	var venues []Venue
+	venues := make([]model.ChoosableVenueInfo, 0)
 
 	for rows.Next() {
-		var venue Venue
-		if err := rows.Scan(
-			&venue.Id,
+		var venue model.ChoosableVenueInfo
+		err := rows.Scan(
+			&venue.Uuid,
 			&venue.Name,
-		); err != nil {
-			fmt.Println(err.Error())
-			gc.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			&venue.City,
+			&venue.Country,
+		)
+		if err != nil {
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
+			apiRequest.InternalServerError()
 			return
 		}
+
 		venues = append(venues, venue)
 	}
 
 	if err := rows.Err(); err != nil {
-		gc.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.InternalServerError()
 		return
 	}
 
-	if len(venues) == 0 {
-		gc.JSON(http.StatusOK, []Venue{})
-		return
-	}
-
-	gc.JSON(http.StatusOK, venues)
+	apiRequest.SetMeta("venues_count", len(venues))
+	apiRequest.Success(http.StatusOK, venues)
 }

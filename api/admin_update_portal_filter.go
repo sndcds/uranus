@@ -6,18 +6,17 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdatePortalFilter(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-portal-filter")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-portal-filter")
 	ctx := gc.Request.Context()
 
-	portalUuid := gc.Param("portalUuid")
-	if portalUuid == "" {
-		apiRequest.Required("portalUuid is required")
-		return
-	}
+	portalUuid, ok := apiRequest.RequiredParam(gc, "portalUuid")
+	if !ok { return }
 
 	// Parse JSON body
 	var style map[string]any

@@ -2,6 +2,8 @@ package api
 
 import "strings"
 
+// TODO: Docs
+
 func BuildUserLabel(
 	email string,
 	displayName *string,

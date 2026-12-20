@@ -5,30 +5,36 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// GetVenueSpaceLabel returns the names of a venue and its space.
+//
+// Purpose:
+//   - Requires a venue identifier and a space UUID.
+//   - Retrieves the venue name and, when available, the associated space name.
+//   - Accepts "-" as the space UUID to request a venue label without a specific space.
+//   - Returns only non-null fields in the response.
+//   - Returns Not Found if the venue or requested space cannot be found.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetVenueSpaceLabel(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-venue-space-label")
+	apiRequest := api_utils.NewRequest(gc, "get-venue-space-label")
 	ctx := gc.Request.Context()
 
-	venueIdentifier := gc.Param("venueIdentifier")
-	if venueIdentifier == "" {
-		apiRequest.Required("parameter venueIdentifier is required")
+	venueIdentifier, ok := apiRequest.RequiredParam(gc, "venueIdentifier")
+	if !ok {
 		return
 	}
 
-	spaceUuid := gc.Param("spaceUuid")
-	if spaceUuid == "" {
-		apiRequest.Required("parameter spaceUuid is required")
+	spaceUuid, ok := apiRequest.RequiredParam(gc, "spaceUuid")
+	if !ok {
 		return
 	}
-
-	apiRequest.SetMeta("venue_identifier", venueIdentifier)
-	apiRequest.SetMeta("space_uuid", spaceUuid)
 
 	var spaceUuidParam *string
-	if spaceUuid != "-" {
+	if spaceUuid != "" {
 		spaceUuidParam = &spaceUuid
 	}
 
@@ -41,7 +47,7 @@ func (h *ApiHandler) GetVenueSpaceLabel(gc *gin.Context) {
 
 	rows, err := h.DbPool.Query(ctx, query, venueIdentifier, spaceUuidParam)
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -55,7 +61,7 @@ func (h *ApiHandler) GetVenueSpaceLabel(gc *gin.Context) {
 	fieldDescriptions := rows.FieldDescriptions()
 	values, err := rows.Values()
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}

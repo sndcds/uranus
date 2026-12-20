@@ -6,18 +6,31 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/sql_utils"
 )
 
+// GetChoosableOrgs returns organizations matching the requested search and
+// location filters.
+//
+// Purpose:
+//   - Supports case-insensitive partial matching by organization name.
+//   - Optionally filters organizations by geographic radius when latitude,
+//     longitude, and radius are provided.
+//   - Returns organization UUID, name, city, state, and country.
+//   - Orders results alphabetically by organization name.
+//   - Includes the number of returned organizations as response metadata.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetChoosableOrgs(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-choosable-orgs")
+	apiRequest := api_utils.NewRequest(gc, "get-choosable-orgs")
 	ctx := gc.Request.Context()
 
-	nameStr, _ := GetContextParam(gc, "name")
-	lat, hasLat := GetContextParamFloat64(gc, "lat")
-	lon, hasLon := GetContextParamFloat64(gc, "lon")
-	radius, hasRadius := GetContextParamFloat64(gc, "radius")
+	nameStr, _ := GetRequestParam(gc, "name")
+	lat, hasLat := GetRequestFloat64(gc, "lat")
+	lon, hasLon := GetRequestFloat64(gc, "lon")
+	radius, hasRadius := GetRequestFloat64(gc, "radius")
 
 	var conditions []string
 	args := []interface{}{}

@@ -7,30 +7,36 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateEventReleaseStatus(gc *gin.Context) {
+	apiRequest := api_utils.NewRequest(gc, "admin-update-event-release-status")
 	ctx := gc.Request.Context()
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": "eventUuid is required"})
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
 
-	type incomingReq struct {
+	type Payload struct {
 		ReleaseDate   *string `json:"release_date"`
 		ReleaseStatus string  `json:"release_status" binding:"required"`
 	}
 
-	var req incomingReq
+	var req Payload
 	if err := gc.ShouldBindJSON(&req); err != nil {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
 	}
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		query := fmt.Sprintf(`UPDATE %s.event SET release_status = $2, release_date = $3 WHERE id = $1`, h.DbSchema)
+		query := fmt.Sprintf(`
+			UPDATE %s.event SET release_status = $2, release_date = $3
+			WHERE id = $1`,
+			h.DbSchema)
 		res, err := tx.Exec(ctx, query, eventUuid, req.ReleaseStatus, req.ReleaseDate)
 		if err != nil {
 			return &ApiTxError{
@@ -59,12 +65,11 @@ func (h *ApiHandler) AdminUpdateEventReleaseStatus(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		gc.JSON(txErr.Code, gin.H{"error": txErr.Error()})
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
+		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
 
-	gc.JSON(http.StatusOK, gin.H{
-		"message":    "event release status updated successfully",
-		"event_uuid": eventUuid,
-	})
+	apiRequest.SetMeta("event_uuid", eventUuid)
+	apiRequest.SuccessNoData(http.StatusOK, "event release status updated successfully")
 }

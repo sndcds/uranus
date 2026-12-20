@@ -11,14 +11,14 @@ type AdminListPortal struct {
 }
 
 type Portal struct {
-	Uuid              string          `json:"uuid"`
-	OrgUuid           string          `json:"org_uuid"`
-	Name              *string         `json:"name"`
-	Description       *string         `json:"description,omitempty"`
-	SpatialFilterMode *string         `json:"spatial_filter_mode,omitempty"`
-	PreFilter         json.RawMessage `json:"pre_filter,omitempty"`
-	Geometry          json.RawMessage `json:"geometry,omitempty"`
-	Style             json.RawMessage `json:"style,omitempty"`
-	Header            json.RawMessage `json:"header,omitempty"`
-	Footer            json.RawMessage `json:"footer,omitempty"`
+	Uuid             string          `json:"uuid"`
+	OrgUuid          string          `json:"org_uuid"`
+	Slug             *string         `json:"slug"`
+	Name             string          `json:"name"`
+	Description      *string         `json:"description,omitempty"`
+	Filter           json.RawMessage `json:"filter,omitempty"`
+	Config           json.RawMessage `json:"config,omitempty"`
+	GeometryUuid     *string         `json:"geometry_uuid"`
+	GeographicFilter string          `json:"geographic_filter"`
+	OrgFilter        string          `json:"org_filter"`
 }

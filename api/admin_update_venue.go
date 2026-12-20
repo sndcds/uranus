@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
@@ -29,8 +29,10 @@ type venueReq struct {
 	Latitude       *float64 `json:"latitude"`
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpsertVenue(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-upsert-venue")
+	apiRequest := api_utils.NewRequest(gc, "admin-upsert-venue")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -117,6 +119,7 @@ func (h *ApiHandler) AdminUpsertVenue(gc *gin.Context) {
 	})
 
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		gc.JSON(txErr.Code, gin.H{"error": txErr.Error()})
 		return
 	}

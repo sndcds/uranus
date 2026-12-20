@@ -1,17 +1,34 @@
 SELECT
     uuid,
+    slug,
+    org_uuid,
     name,
     description,
-    org_uuid,
-    spatial_filter_mode,
-    prefilter,
-    ST_AsGeoJSON(geometry)::json AS geometry,
-    style,
-    header,
-    footer,
-    pil_web_logo.pluto_image_uuid AS web_logo_image_uuid,
-    pil_background.pluto_image_uuid AS background_image_uuid,
-    pil_footer_logo.pluto_image_uuid AS footer_logo_image_uuid
+    geographic_filter,
+    org_filter,
+    filter,
+
+    CASE
+        WHEN pil_web_logo.pluto_image_uuid IS NOT NULL
+            THEN format('{{base_api_url}}/api/image/%s', pil_web_logo.pluto_image_uuid)
+        END AS web_logo_url,
+
+    CASE
+        WHEN pil_main_image.pluto_image_uuid IS NOT NULL
+            THEN format('{{base_api_url}}/api/image/%s', pil_main_image.pluto_image_uuid)
+        END AS main_image_url,
+
+    CASE
+        WHEN pil_background.pluto_image_uuid IS NOT NULL
+            THEN format('{{base_api_url}}/api/image/%s', pil_background.pluto_image_uuid)
+        END AS background_image_url,
+
+    CASE
+        WHEN pil_footer_logo.pluto_image_uuid IS NOT NULL
+            THEN format('{{base_api_url}}/api/image/%s', pil_footer_logo.pluto_image_uuid)
+        END AS footer_logo_url,
+
+    config
 
 FROM {{schema}}.portal p
 
@@ -19,6 +36,11 @@ LEFT JOIN {{schema}}.pluto_image_link pil_web_logo
     ON pil_web_logo.context = 'portal'
     AND pil_web_logo.context_uuid = p.uuid
     AND pil_web_logo.identifier = 'web_logo'
+
+LEFT JOIN {{schema}}.pluto_image_link pil_main_image
+    ON pil_main_image.context = 'portal'
+    AND pil_main_image.context_uuid = p.uuid
+    AND pil_main_image.identifier = 'main_image'
 
 LEFT JOIN {{schema}}.pluto_image_link pil_background
     ON pil_background.context = 'portal'
@@ -30,4 +52,4 @@ LEFT JOIN {{schema}}.pluto_image_link pil_footer_logo
     AND pil_footer_logo.context_uuid = p.uuid
     AND pil_footer_logo.identifier = 'footer_logo'
 
-WHERE uuid = $1::uuid
+{{condition}}

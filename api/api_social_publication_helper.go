@@ -10,6 +10,8 @@ import (
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) RegisterSocialPublicationRoutes(admin *gin.RouterGroup) {
 	admin.GET("/social/publications", h.AdminGetSocialPublications)
 	admin.GET("/social/publications/:uuid", h.AdminGetSocialPublication)

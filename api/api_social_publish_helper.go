@@ -10,7 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_uuid"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 	"github.com/sndcds/uranus/service"
@@ -22,6 +22,8 @@ type socialPublishWork struct {
 	err      error
 	claimed  bool
 }
+
+// TODO: Docs
 
 // The worker holds the post lock. Manual and scheduled requests share this
 // render, fingerprint, credential and publication claim path.
@@ -109,7 +111,7 @@ func (h *ApiHandler) prepareSocialPublishTx(
 	}
 	// A missing account is a preflight failure, never a remote attempt.
 	if account.Uuid != "" {
-		publicationUuid, err := grains_uuid.Uuidv7String()
+		publicationUuid, err := uuid7_utils.Uuidv7String()
 		if err != nil {
 			return task, response, socialPostDBError(err)
 		}

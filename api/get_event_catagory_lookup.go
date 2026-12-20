@@ -3,37 +3,49 @@ package api
 import (
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/lib/pq"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus/query_utils"
 )
 
+// GetEventCategoryLookup returns translated event categories grouped by language.
+//
+// Purpose:
+//   - Accepts one or more comma-separated language codes through the lang
+//     query parameter.
+//   - Defaults to Danish, German, and English when no language is specified.
+//   - Groups categories by language and category ID.
+//   - Returns each category ID together with its translated name.
+//   - Orders the database results by language and category ID.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetEventCategoryLookup(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-event-category-lookup")
+	apiRequest := api_utils.NewRequest(gc, "get-event-category-lookup")
 
 	type category struct {
 		Name string `json:"name"`
 	}
 
-	lang := gc.DefaultQuery("lang", "")
-	var languages []string
-	if lang != "" {
-		for _, l := range strings.Split(lang, ",") {
-			languages = append(languages, strings.TrimSpace(l))
-		}
+	languages, err := query_utils.GetLanguagesIso639_1(gc, "da,de,en")
+	if err != nil {
+		apiRequest.Error(http.StatusBadRequest, err.Error())
+		return
 	}
 
-	query :=
-		`SELECT category_id, iso_639_1, name
+	apiRequest.SetMeta("languages", languages)
+
+	query := `
+		SELECT category_id, iso_639_1, name
 		FROM ` + h.DbSchema + `.event_category
 		WHERE ($1::text[] IS NULL OR iso_639_1 = ANY($1))
 		ORDER BY iso_639_1, category_id`
 
-	rows, err := h.DbPool.Query(gc, query, pq.Array(languages))
+	rows, err := h.DbPool.Query(gc, query, languages)
 	if err != nil {
-		apiRequest.Error(http.StatusInternalServerError, "database query failed: "+err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.Error(http.StatusInternalServerError, err.Error())
 		return
 	}
 	defer rows.Close()
@@ -44,7 +56,10 @@ func (h *ApiHandler) GetEventCategoryLookup(gc *gin.Context) {
 	for rows.Next() {
 		var id int
 		var lang, name string
-		if err := rows.Scan(&id, &lang, &name); err != nil {
+
+		err := rows.Scan(&id, &lang, &name)
+		if err != nil {
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
 			apiRequest.Error(http.StatusInternalServerError, "failed to scan row: "+err.Error())
 			return
 		}
@@ -59,10 +74,10 @@ func (h *ApiHandler) GetEventCategoryLookup(gc *gin.Context) {
 	}
 
 	if err := rows.Err(); err != nil {
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.Error(http.StatusInternalServerError, "row iteration error: "+err.Error())
 		return
 	}
 
-	// pass Go object to Success
 	apiRequest.Success(http.StatusOK, filteredData)
 }

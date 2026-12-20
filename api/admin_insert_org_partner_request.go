@@ -9,22 +9,21 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminInsertOrgPartnerRequest(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-insert-org-partner-request")
+	apiRequest := api_utils.NewRequest(gc, "admin-insert-org-partner-request")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
 	// TODO: Permission canRequestPartner beachten
 
-	fromOrgUuid := gc.Param("orgUuid")
-	if fromOrgUuid == "" {
-		apiRequest.Required("missing or invalid orgUuid")
-		return
-	}
+	fromOrgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok { return }
 
 	var body struct {
 		ToOrgUuid string  `json:"to_org_uuid" binding:"required"`
@@ -123,7 +122,7 @@ func (h *ApiHandler) AdminInsertOrgPartnerRequest(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -140,7 +139,7 @@ func (h *ApiHandler) AdminInsertOrgPartnerRequest(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminInsertOrgPartnerAccept(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-insert-org-partner-request")
+	apiRequest := api_utils.NewRequest(gc, "admin-insert-org-partner-request")
 	ctx := gc.Request.Context()
 
 	// TODO: Permission canAnswerPartnerRequests beachten
@@ -224,7 +223,7 @@ func (h *ApiHandler) AdminInsertOrgPartnerAccept(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminOrgPartnerReject(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-org-partner-reject")
+	apiRequest := api_utils.NewRequest(gc, "admin-org-partner-reject")
 	ctx := gc.Request.Context()
 
 	// TODO: Permission canDeletePartnership beachten

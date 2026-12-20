@@ -14,8 +14,8 @@ import (
 
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
 	"github.com/sndcds/pluto"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/service"
@@ -31,7 +31,7 @@ func main() {
 		log.Fatal("--once requires --social-worker")
 	}
 
-	grains_api.Init(grains_api.Config{
+	api_utils.Init(api_utils.Config{
 		ServiceName: "Uranus API",
 		APIVersion:  "1.0",
 		TimeFormat:  "", // leave empty to use default RFC3339
@@ -50,7 +50,7 @@ func main() {
 	}
 
 	//--------------------------------------------------------------------------
-	//	Worker.
+	//	Worker
 	//--------------------------------------------------------------------------
 
 	if *socialWorker {
@@ -83,7 +83,7 @@ func main() {
 	app.UranusInstance.Log("CheckAllDatabaseConsistency succeeded")
 
 	//--------------------------------------------------------------------------
-	// 	Accessibility Lookup.
+	// 	Accessibility Lookup
 	//--------------------------------------------------------------------------
 
 	accessibilityLookup := service.NewAccessibilityLookup()
@@ -115,7 +115,7 @@ func main() {
 	}
 
 	//--------------------------------------------------------------------------
-	// 	Create a Gin router.
+	// 	Create a Gin router
 	//--------------------------------------------------------------------------
 
 	gin.SetMode(gin.ReleaseMode)
@@ -162,217 +162,112 @@ func main() {
 	router.Static("/api/info", "./static")
 
 	//--------------------------------------------------------------------------
-	// 	Public endpoints.
+	// 	Public endpoints
 	//--------------------------------------------------------------------------
 
 	publicRoute := router.Group("/api")
 
-	publicRoute.GET(
-		"/server/info",
-		apiHandler.GetServerInfo)
-	publicRoute.GET(
-		"/health",
-		apiHandler.GetHealth)
-	publicRoute.POST(
-		"/contact",
-		apiHandler.Contact)
+	// User related actions
+	publicRoute.POST("/signup", apiHandler.Signup)
+	publicRoute.POST("/login", apiHandler.Login)
+	publicRoute.POST("/activate", apiHandler.Activate)
+	publicRoute.POST("/org/team/invite/accept", apiHandler.OrgTeamInviteAccept)
+	publicRoute.POST("/forgot-password", apiHandler.ForgotPassword)
+	publicRoute.POST("/reset-password", apiHandler.ResetPassword)
 
-	publicRoute.GET(
-		"/event/release-status-i18n",
-		apiHandler.GetEventReleaseStatusI18n)
+	// Info
 
-	publicRoute.GET(
-		"/events",
-		apiHandler.GetEvents)
-	publicRoute.POST(
-		"/events/filter",
-		apiHandler.GetEvents)
-	publicRoute.GET(
-		"/events/week",
-		apiHandler.GetEventsWeek)
-	publicRoute.GET(
-		"/events/type-summary",
-		apiHandler.GetEventTypeSummary)
-	publicRoute.GET(
-		"/events/venue-summary",
-		apiHandler.GetEventVenueSummary) // TODO: check!
-	publicRoute.GET(
-		"/events/geojson",
-		apiHandler.GetEventsGeoJSON) // TODO: Reduce data
+	publicRoute.GET("/server/info", apiHandler.GetServerInfo)
+	publicRoute.GET("/health", apiHandler.GetHealth)
+	publicRoute.POST("/contact", apiHandler.Contact)
 
-	publicRoute.GET(
-		"/event/:eventUuid",
-		apiHandler.GetEvent)
-	publicRoute.GET(
-		"/event/:eventUuid/date/:dateIdentifier",
-		apiHandler.GetEventByDate)
-	publicRoute.GET(
-		"/event/:eventUuid/date/:dateIdentifier/ics", apiHandler.GetEventDateICS)
+	publicRoute.GET("/event/release-status-i18n", apiHandler.GetEventReleaseStatusI18n)
 
-	publicRoute.GET(
-		"/portal/:uuid",
-		apiHandler.GetPortal) // TODO: Evt. wieder herausnehmen
-	publicRoute.GET(
-		"/portal2/:portalIdentifier",
-		apiHandler.GetPortal2) // TODO: Neue Version
-	publicRoute.GET(
-		"/portal/:uuid/geojson",
-		apiHandler.GetPortalGeoJSON)
-	publicRoute.GET(
-		"/portal/:uuid/geometries",
-		apiHandler.GetPortalGeometries)
-	publicRoute.GET(
-		"/portal/:uuid/geometries/select",
-		apiHandler.GetPortalGeometrySelect)
+	// Lookups
+	publicRoute.GET("/event/category-lookup", apiHandler.GetEventCategoryLookup)
+	publicRoute.GET("/event/type-genre-lookup", apiHandler.GetEventTypeGenreLookup)
 
-	publicRoute.GET(
-		"/display-preset/:uuid",
-		apiHandler.GetDisplayPreset)
+	// Chooseable
+	publicRoute.GET("/choosable-link-types", apiHandler.GetChoosableLinkTypes)
+	publicRoute.GET("/choosable-venue-types", apiHandler.GetChoosableVenueTypes)
+	publicRoute.GET("/choosable-space-types", apiHandler.GetChoosableSpaceTypes)
+	publicRoute.GET("/choosable-legal-forms", apiHandler.GetChoosableLegalForms)
+	publicRoute.GET("/choosable-license-types", apiHandler.GetChoosableLicenseTypes)
+	publicRoute.GET("/choosable-countries", apiHandler.GetChoosableCountries)
+	publicRoute.GET("/choosable-states", apiHandler.GetChoosableStates)
+	publicRoute.GET("/choosable-languages", apiHandler.GetChoosableLanguages)
+	publicRoute.GET("/choosable-currencies", apiHandler.GetChoosableCurrencies)
+	publicRoute.GET("/choosable-event-occasions", apiHandler.GetChoosableEventOccasions)
+	publicRoute.GET("/choosable-venues", apiHandler.GetChoosableVenues)
+	publicRoute.GET("/choosable-orgs", apiHandler.GetChoosableOrgs)
+	publicRoute.GET("/choosable-venues/org/:orgUuid", apiHandler.GetChoosableOrgVenues)
+	publicRoute.GET("/choosable-spaces/venue/:venueUuid", apiHandler.GetChoosableVenueSpaces)
+	publicRoute.GET("/choosable-event-genres/event-type/:eventTypeId", apiHandler.GetChoosableEventGenres)
 
-	publicRoute.GET(
-		"/venues",
-		apiHandler.GetVenues)
-	publicRoute.GET(
-		"/venues/type-summary",
-		apiHandler.GetVenueTypeSummary)
-	publicRoute.GET(
-		"/venues/geojson",
-		apiHandler.GetVenuesGeoJSON)
+	// Flags
+	publicRoute.GET("/accessibility/flags", apiHandler.GetAccessibilityFlags)
+	publicRoute.GET("/visitor-info/flags", apiHandler.GetVisitorInfoFlags)
 
-	publicRoute.GET(
-		"/org/:orgUuid",
-		apiHandler.GetOrg)
-	publicRoute.GET(
-		"/orgs",
-		apiHandler.GetOrgs)
+	// User
+	publicRoute.GET("/user/:userUuid/avatar/:size", apiHandler.GetUserAvatar)
+	publicRoute.GET("/user/:userUuid/avatar", apiHandler.GetUserAvatar)
 
-	publicRoute.GET(
-		"/venue/:venueIdentifier",
-		apiHandler.GetVenue)
-	publicRoute.GET(
-		"/venue/slug/:slug/uuid",
-		apiHandler.GetVenueUuidBySlug)
-	publicRoute.GET(
-		"/venue/:venueIdentifier/space/:spaceUuid/label",
-		apiHandler.GetVenueSpaceLabel)
+	// Event
+	publicRoute.GET("/events", apiHandler.GetEvents)
+	publicRoute.POST("/events/filter", apiHandler.GetEvents)
+	publicRoute.GET("/events/week", apiHandler.GetEventsWeek)
+	publicRoute.GET("/events/type-summary", apiHandler.GetEventTypeSummary)
+	publicRoute.GET("/events/venue-summary", apiHandler.GetEventVenueSummary)
+	publicRoute.GET("/events/geojson", apiHandler.GetEventsGeoJSON)
+	publicRoute.GET("/event/:eventUuid", apiHandler.GetEvent)
+	publicRoute.GET("/event/:eventUuid/date/:dateIdentifier", apiHandler.GetEventByDate)
+	publicRoute.GET("/event/:eventUuid/date/:dateIdentifier/ics", apiHandler.GetEventDateICS)
 
-	publicRoute.GET(
-		"/transport/stations",
-		apiHandler.GetTransportStations)
+	// Venue
+	publicRoute.GET("/venues", apiHandler.GetVenues)
+	publicRoute.GET("/venues/type-summary", apiHandler.GetVenueTypeSummary)
+	publicRoute.GET("/venues/geojson", apiHandler.GetVenuesGeoJSON)
+	publicRoute.GET("/venue/:venueIdentifier", apiHandler.GetVenue)
+	publicRoute.GET("/venue/slug/:slug/uuid", apiHandler.GetVenueUuidBySlug)
+	publicRoute.GET("/venue/:venueIdentifier/space/:spaceUuid/label", apiHandler.GetVenueSpaceLabel)
 
-	publicRoute.GET(
-		"/user/:userUuid/avatar/:size",
-		apiHandler.GetUserAvatar)
-	publicRoute.GET(
-		"/user/:userUuid/avatar",
-		apiHandler.GetUserAvatar)
+	// Organization
+	publicRoute.GET("/org/:orgUuid", apiHandler.GetOrg)
+	publicRoute.GET("/orgs", apiHandler.GetOrgs)
 
-	publicRoute.GET(
-		"/event/category-lookup",
-		apiHandler.GetEventCategoryLookup)
-	publicRoute.GET(
-		"/event/type-genre-lookup",
-		apiHandler.GetEventTypeGenreLookup)
+	// Portal
+	publicRoute.GET("/portal/:portalIdentifier", apiHandler.GetPortal)
+	publicRoute.GET("/portal/:portalIdentifier/geojson", apiHandler.GetPortalGeoJSON)
+	publicRoute.GET("/portal/:portalIdentifier/geometries", apiHandler.GetPortalGeometries)
+	publicRoute.GET("/portal/:portalIdentifier/geometry/select", apiHandler.GetPortalGeometrySelect)
 
-	publicRoute.GET(
-		"/choosable-link-types",
-		apiHandler.GetChoosableLinkTypes)
-	publicRoute.GET(
-		"/choosable-venue-types",
-		apiHandler.GetChoosableVenueTypes)
-	publicRoute.GET(
-		"/choosable-space-types",
-		apiHandler.GetChoosableSpaceTypes)
-	publicRoute.GET(
-		"/choosable-legal-forms",
-		apiHandler.GetChoosableLegalForms)
-	publicRoute.GET(
-		"/choosable-license-types",
-		apiHandler.GetChoosableLicenseTypes)
-	publicRoute.GET(
-		"/choosable-countries",
-		apiHandler.GetChoosableCountries)
-	publicRoute.GET(
-		"/choosable-states",
-		apiHandler.GetChoosableStates)
-	publicRoute.GET(
-		"/choosable-languages",
-		apiHandler.GetChoosableLanguages)
-	/*
-		publicRoute.GET(
-			"/choosable-price-types",
-			apiHandler.GetChoosablePriceTypes) // TODO: Not used anymore, can be removed!
-	*/
-	publicRoute.GET(
-		"/choosable-currencies",
-		apiHandler.GetChoosableCurrencies)
-	publicRoute.GET(
-		"/choosable-event-occasions",
-		apiHandler.GetChoosableEventOccasions)
+	// Display Preset
+	publicRoute.GET("/display-preset/:displayPresetUuid", apiHandler.GetDisplayPreset)
 
-	publicRoute.GET(
-		"/choosable-venues",
-		apiHandler.GetChoosableVenues)
-	publicRoute.GET(
-		"/choosable-orgs",
-		apiHandler.GetChoosableOrgs)
-	publicRoute.GET(
-		"/choosable-venues/org/:orgUuid",
-		apiHandler.GetChoosableOrgVenues) // TODO: check!
-	publicRoute.GET(
-		"/choosable-spaces/venue/:venueUuid",
-		apiHandler.GetChoosableVenueSpaces) // TODO: check!
-	publicRoute.GET(
-		"/choosable-event-genres/event-type/:id",
-		apiHandler.GetChoosableEventGenres) // TODO: check!
+	// Geoplist
 
-	publicRoute.GET(
-		"/accessibility/flags",
-		apiHandler.GetAccessibilityFlags)
+	publicRoute.GET("/geolist/countries", apiHandler.GetGeoCountries)
+	publicRoute.GET("/geolist/states/:countrySlug", apiHandler.GetGeoCountryStates)
+	publicRoute.GET("/geolist/regions/:countrySlug/:stateSlug", apiHandler.GetGeoStateRegions)
+	publicRoute.GET("/geolist/region/:countrySlug/:stateSlug/:regionSlug", apiHandler.GetGeoRegion)
 
-	publicRoute.GET(
-		"/visitor-info/flags",
-		apiHandler.GetVisitorInfoFlags)
+	//--------------------------------------------------------------------------
+	//	POIs
+	//--------------------------------------------------------------------------
+
+	publicRoute.GET("/transport/stations", apiHandler.GetTransportStations) // TODO: In development
+
+	//--------------------------------------------------------------------------
+	//	Pluto Service
+	//--------------------------------------------------------------------------
 
 	// Inject app middleware into Pluto's image routes
 	pluto.PlutoInstance.RegisterRoutes(
 		publicRoute,
 		app.JWTMiddleware) // TODO: check!
 
-	publicRoute.POST(
-		"/signup",
-		apiHandler.Signup)
-	publicRoute.POST(
-		"/login",
-		apiHandler.Login)
-	publicRoute.POST(
-		"/activate",
-		apiHandler.Activate)
-	publicRoute.POST(
-		"/org/team/invite/accept",
-		apiHandler.OrgTeamInviteAccept)
-	publicRoute.POST(
-		"/forgot-password",
-		apiHandler.ForgotPassword)
-	publicRoute.POST(
-		"/reset-password",
-		apiHandler.ResetPassword)
-
-	publicRoute.GET(
-		"/geolist/countries",
-		apiHandler.GetGeoCountries)
-	publicRoute.GET(
-		"/geolist/states/:country_slug",
-		apiHandler.GetGeoCountryStates)
-	publicRoute.GET(
-		"/geolist/regions/:country_slug/:state_slug",
-		apiHandler.GetGeoStateRegions)
-	publicRoute.GET(
-		"/geolist/region/:country_slug/:state_slug/:region_slug",
-		apiHandler.GetGeoRegion)
-
 	//--------------------------------------------------------------------------
-	// 	Authorized endpoints, user must be logged in.
+	// 	Authorized endpoints, user must be logged in
 	//--------------------------------------------------------------------------
 
 	// Refresh and logout authenticate refresh tokens directly, never via JWTMiddleware.
@@ -391,7 +286,7 @@ func main() {
 		apiHandler.AdminGetPermissionsList) // TODO: Permission check
 
 	//--------------------------------------------------------------------------
-	// 	User.
+	// 	User
 	//--------------------------------------------------------------------------
 
 	adminRoute.GET(
@@ -424,29 +319,19 @@ func main() {
 		apiHandler.AdminDeleteTodo) // TODO: Permission check
 
 	adminRoute.GET(
-		"/user/messages",
-		apiHandler.AdminGetMessages) // TODO: Permission check
-	adminRoute.POST(
-		"/user/send-message",
-		apiHandler.AdminSendMessage) // TODO: Permission check
-
-	adminRoute.GET(
 		"/user/org/:orgUuid/event/notifications",
 		apiHandler.AdminGetUserEventNotifications)
 	adminRoute.GET(
 		"/user/choosable-orgs",
-		apiHandler.AdminGetChoosableOrgs) // TODO: Permission check
-	adminRoute.GET(
-		"/user/choosable-event-venues",
-		apiHandler.AdminGetChoosableUserEventVenues) // TODO: Unused, can be removed!
+		apiHandler.AdminGetChoosableOrgs)
 
 	//--------------------------------------------------------------------------
-	// 	Organization.
+	// 	Organization
 	//--------------------------------------------------------------------------
 
 	adminRoute.GET(
 		"/org/:orgUuid/member/:memberUuid/permissions",
-		apiHandler.AdminGetOrgMemberPermissions) // TODO: Permission check
+		apiHandler.AdminGetOrgMemberPermissions)
 	adminRoute.PUT(
 		"/org/:orgUuid/member/:memberUuid/permissions",
 		apiHandler.AdminUpdateOrgMemberPermissions) // TODO: Permission check
@@ -466,7 +351,7 @@ func main() {
 
 	adminRoute.GET(
 		"/org/list",
-		apiHandler.AdminGetOrgList) // TODO: Permission check
+		apiHandler.AdminGetOrgList)
 	adminRoute.GET(
 		"/org/:orgUuid/venues",
 		apiHandler.AdminGetOrgVenues)
@@ -475,14 +360,14 @@ func main() {
 		apiHandler.AdminGetOrgEvents)
 	adminRoute.GET(
 		"/org/:orgUuid/portals",
-		apiHandler.AdminGetOrgPortals) // TODO: Permission check
+		apiHandler.AdminGetOrgPortals)
 	adminRoute.GET(
 		"/org/:orgUuid/relations",
 		apiHandler.AdminGetOrgRelations)
 
 	adminRoute.GET(
 		"/org/:orgUuid/team",
-		apiHandler.AdminGetOrgTeam) // TODO: Permission check
+		apiHandler.AdminGetOrgTeam)
 	adminRoute.POST(
 		"/org/:orgUuid/team/invite",
 		apiHandler.AdminOrgTeamInvite) // TODO: Permission check
@@ -494,7 +379,7 @@ func main() {
 		apiHandler.AdminGetOrgChoosableVenues)
 
 	//--------------------------------------------------------------------------
-	// 	Partner.
+	// 	Partner
 	//--------------------------------------------------------------------------
 
 	adminRoute.GET(
@@ -523,7 +408,7 @@ func main() {
 		apiHandler.AdminOrgPartnerReject) // TODO: Permission check
 
 	//--------------------------------------------------------------------------
-	// 	Venue.
+	// 	Venue
 	//--------------------------------------------------------------------------
 
 	adminRoute.GET(
@@ -545,12 +430,12 @@ func main() {
 		apiHandler.AdminDeleteVenue) // TODO: Permission check
 
 	//--------------------------------------------------------------------------
-	// 	Space.
+	// 	Space
 	//--------------------------------------------------------------------------
 
 	adminRoute.GET(
 		"/space/:spaceUuid",
-		apiHandler.AdminGetSpace) // Permission check ok
+		apiHandler.AdminGetSpace)
 	adminRoute.POST(
 		"/space/create",
 		apiHandler.AdminCreateSpace) // TODO: Permission check
@@ -561,21 +446,19 @@ func main() {
 	*/
 	adminRoute.PUT(
 		"/space/:spaceUuid/fields",
-		apiHandler.AdminUpdateSpaceFields) // Permission check ok
+		apiHandler.AdminUpdateSpaceFields)
 	adminRoute.DELETE(
 		"/space/:spaceUuid",
-		apiHandler.AdminDeleteSpace) // Permission check ok
+		apiHandler.AdminDeleteSpace)
 
 	//--------------------------------------------------------------------------
-	//	Event.
+	//	Event
 	//--------------------------------------------------------------------------
 
-	adminRoute.GET(
-		"/event/:eventUuid",
-		apiHandler.AdminGetEvent) // TODO: Permission check
+	adminRoute.GET("/event/:eventUuid", apiHandler.AdminGetEvent)
 	adminRoute.GET(
 		"/event/:eventUuid/quality",
-		apiHandler.AdminGetEventQuality) // Permission check in event query
+		apiHandler.AdminGetEventQuality)
 	adminRoute.POST(
 		"/event/:eventUuid/date",
 		apiHandler.AdminUpsertEventDate) // TODO: Permission check
@@ -584,10 +467,10 @@ func main() {
 		apiHandler.AdminUpsertEventDate) // TODO: Permission check
 	adminRoute.DELETE(
 		"/event/:eventUuid",
-		apiHandler.AdminDeleteEvent) // Permission check ok
+		apiHandler.AdminDeleteEvent)
 	adminRoute.DELETE(
 		"/event/:eventUuid/date/:dateUuid",
-		apiHandler.AdminDeleteEventDate) // Permission check ok
+		apiHandler.AdminDeleteEventDate)
 
 	adminRoute.POST(
 		"/event/initial",
@@ -625,7 +508,7 @@ func main() {
 		apiHandler.AdminUpdateEventParticipationInfos) // TODO: Permission check
 
 	//--------------------------------------------------------------------------
-	// 	Portal.
+	// 	Portal
 	//--------------------------------------------------------------------------
 
 	adminRoute.GET(
@@ -651,7 +534,7 @@ func main() {
 		apiHandler.AdminUpdatePortalFooter) // TODO: Permission check
 
 	//--------------------------------------------------------------------------
-	//	Favorites.
+	//	Favorites
 	//--------------------------------------------------------------------------
 
 	adminRoute.GET(
@@ -668,7 +551,14 @@ func main() {
 		apiHandler.AdminCheckFavoriteListEventDate) // TODO: Permission check
 
 	//--------------------------------------------------------------------------
-	// 	Pluto Image.
+	// 	Exchange
+	//--------------------------------------------------------------------------
+
+	publicRoute.GET("/exchange/convert", apiHandler.ExchangeConvert)
+	adminRoute.POST("/exchange/update", apiHandler.AdminUpdateExchangeRates)
+
+	//--------------------------------------------------------------------------
+	// 	Pluto Image
 	//--------------------------------------------------------------------------
 
 	adminRoute.PUT(
@@ -679,7 +569,13 @@ func main() {
 		apiHandler.AdminDeletePlutoImage) // TODO: Permission check
 
 	//--------------------------------------------------------------------------
-	// 	Internal endpoints, callable only from localhost.
+	// 	Statistics
+	//--------------------------------------------------------------------------
+
+	adminRoute.GET("/entry-access/stats", apiHandler.AdminGetEntryAccessStats)
+
+	//--------------------------------------------------------------------------
+	// 	Internal endpoints, callable only from localhost
 	//--------------------------------------------------------------------------
 
 	router.Run("127.0.0.1:9090")
@@ -694,8 +590,6 @@ func main() {
 	internalRoute.GET(
 		"/migrate-venues",
 		apiHandler.InternalMigrateVenues) // TODO: Check!
-
-	publicRoute.GET("/ecb-test", apiHandler.ECBTest)
 
 	fmt.Println("Gin mode:", gin.Mode())
 	fmt.Println("Total routes:", len(router.Routes()))

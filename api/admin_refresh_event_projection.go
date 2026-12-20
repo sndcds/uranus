@@ -5,17 +5,18 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminRefreshEventProjections(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-refresh-event-projection")
+	apiRequest := api_utils.NewRequest(gc, "admin-refresh-event-projection")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		apiRequest.Error(http.StatusBadRequest, "missing eventUuid")
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
 
@@ -41,6 +42,7 @@ func (h *ApiHandler) AdminRefreshEventProjections(gc *gin.Context) {
 		return nil
 	})
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

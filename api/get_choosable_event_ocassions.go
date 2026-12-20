@@ -5,61 +5,89 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus/query_utils"
 )
 
+// GetChoosableEventOccasions returns the available event occasion types grouped by language.
+//
+// Purpose:
+//   - Accepts one or more comma-separated ISO 639-1 language codes.
+//   - Defaults to Danish, German, and English when no language is specified.
+//   - Returns event occasion type IDs and translated names.
+//   - Groups the results by language.
+//   - Places the default occasion type (ID 0) first, followed by alphabetical order.
+//   - Includes all requested languages, even when no translations are available.
+//   - Includes the requested languages and number of event occasion types per language as response metadata.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetChoosableEventOccasions(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-choosable-event-occasions")
+	apiRequest := api_utils.NewRequest(gc, "get-choosable-event-occasions")
 	ctx := gc.Request.Context()
 
-	lang := gc.DefaultQuery("lang", "en")
-	apiRequest.SetMeta("language", lang)
+	languages, err := query_utils.GetLanguagesIso639_1(gc, "da,de,en")
+	if err != nil {
+		apiRequest.Error(http.StatusBadRequest, err.Error())
+		return
+	}
 
-	query := fmt.Sprintf(
-		`SELECT type_id AS id, name
-		 FROM %s.event_occasion_type
-		 WHERE iso_639_1 = $1
-		 ORDER BY CASE WHEN type_id = 0 THEN 0 ELSE 1 END, name`,
+	apiRequest.SetMeta("languages", languages)
+
+	query := fmt.Sprintf(`
+		SELECT iso_639_1, type_id, name
+		FROM %s.event_occasion_type
+		WHERE iso_639_1 = ANY($1::text[])
+		ORDER BY iso_639_1, type_id, name`,
 		h.DbSchema,
 	)
 
-	rows, err := h.DbPool.Query(ctx, query, lang)
+	rows, err := h.DbPool.Query(ctx, query, languages)
 	if err != nil {
-		apiRequest.InternalServerError()
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.DatabaseError()
 		return
 	}
 	defer rows.Close()
 
 	type EventOccasionType struct {
-		Id   *string `json:"id"`
+		Id   *int    `json:"id"`
 		Name *string `json:"name"`
 	}
 
-	var eventOccasions []EventOccasionType
+	// Initialize an empty result for every requested language.
+	eventOccasions := make(map[string][]EventOccasionType, len(languages))
+	for _, language := range languages {
+		eventOccasions[language] = make([]EventOccasionType, 0)
+	}
 
 	for rows.Next() {
-		var eventOccasion EventOccasionType
-
-		err := rows.Scan(
-			&eventOccasion.Id,
-			&eventOccasion.Name,
+		var (
+			lang          string
+			eventOccasion EventOccasionType
 		)
-		if err != nil {
-			debugf(err.Error())
-			apiRequest.InternalServerError()
+
+		if err := rows.Scan(&lang, &eventOccasion.Id, &eventOccasion.Name); err != nil {
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
+			apiRequest.DatabaseError()
 			return
 		}
 
-		eventOccasions = append(eventOccasions, eventOccasion)
+		eventOccasions[lang] = append(eventOccasions[lang], eventOccasion)
 	}
 
-	err = rows.Err()
-	if err != nil {
-		debugf(err.Error())
-		apiRequest.InternalServerError()
+	if err := rows.Err(); err != nil {
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.DatabaseError()
 		return
 	}
 
-	apiRequest.SetMeta("event_occasion_count", len(eventOccasions))
+	// Number of event occasion types per language.
+	eventOccasionCount := make(map[string]int, len(eventOccasions))
+	for language, items := range eventOccasions {
+		eventOccasionCount[language] = len(items)
+	}
+
+	apiRequest.SetMeta("event_occasion_count", eventOccasionCount)
 	apiRequest.Success(http.StatusOK, eventOccasions)
 }

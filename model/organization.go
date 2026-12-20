@@ -5,14 +5,13 @@ import (
 )
 
 type OrgMember struct {
-	UserUuid           string     `json:"user_uuid"`
-	Email              string     `json:"email"`
-	Username           *string    `json:"username"`
-	DisplayName        *string    `json:"display_name"`
-	AvatarUrl          *string    `json:"avatar_url"`
-	LastActiveAt       *time.Time `json:"last_active_at"`
-	JoinedAt           time.Time  `json:"joined_at"`
-	PermissionsMissing bool       `json:"permissions_missing"`
+	UserUuid     string     `json:"user_uuid"`
+	Email        string     `json:"email"`
+	Username     *string    `json:"username"`
+	DisplayName  *string    `json:"display_name"`
+	AvatarUrl    *string    `json:"avatar_url"`
+	LastActiveAt *time.Time `json:"last_active_at"`
+	JoinedAt     time.Time  `json:"joined_at"`
 }
 
 type InvitedOrgMember struct {
@@ -22,12 +21,6 @@ type InvitedOrgMember struct {
 	Email       string    `json:"email"`
 	DisplayName *string   `json:"display_name"`
 	AvatarUrl   *string   `json:"avatar_url"`
-}
-
-type OrgMemberRole struct {
-	Uuid        string `json:"uuid"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
 }
 
 type OrgMemberLink struct {
@@ -75,4 +68,12 @@ type OrgPartnerRequestItem struct {
 	Message   string    `json:"message"`
 	Direction string    `json:"direction"`
 	Status    string    `json:"status"`
+}
+
+type OrgInfo struct {
+	OrgUuid     string  `json:"org_uuid"`
+	Name        *string `json:"name"`
+	City        *string `json:"city"`
+	Country     *string `json:"country"`
+	Permissions uint64  `json:"permissions"`
 }

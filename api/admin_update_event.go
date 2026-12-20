@@ -10,18 +10,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateEvent(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-event")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-event")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		apiRequest.Required("eventUuid is required")
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
 
@@ -594,7 +595,7 @@ func (h *ApiHandler) AdminUpdateEvent(gc *gin.Context) {
 	//--------------------------------------------------------------------------
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

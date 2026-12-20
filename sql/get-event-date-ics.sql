@@ -13,6 +13,10 @@ SELECT
     ep.description AS description,
     ep.org_name,
     ep.org_contact_email
+
 FROM {{schema}}.event_date_projection edp
-JOIN {{schema}}.event_projection ep ON ep.event_uuid = edp.event_uuid
+
+JOIN {{schema}}.event_projection ep
+    ON ep.event_uuid = edp.event_uuid
+
 WHERE edp.event_date_uuid = $1::uuid

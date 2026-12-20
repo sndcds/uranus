@@ -63,14 +63,14 @@ LEFT JOIN {{schema}}.venue_type vt
 
 LEFT JOIN {{schema}}.venue_type_i18n vti
     ON vti.key = vt.key
-        AND vti.iso_639_1 = $2
+    AND vti.iso_639_1 = $2
 
 LEFT JOIN {{schema}}.space_type st
     ON st.key = s.space_type
 
 LEFT JOIN {{schema}}.space_type_i18n sti
     ON sti.key = st.key
-        AND sti.iso_639_1 = $2
+    AND sti.iso_639_1 = $2
 
 -- Images
 LEFT JOIN LATERAL(
@@ -102,11 +102,11 @@ LEFT JOIN LATERAL(
 
     LEFT JOIN {{schema}}.license_i18n lic
         ON lic.key = pi.license
-            AND lic.iso_639_1 = $2
+        AND lic.iso_639_1 = $2
 
     LEFT JOIN {{schema}}.license_i18n lic_fallback
         ON lic_fallback.key = 'all-rights-reserved'
-            AND lic_fallback.iso_639_1 = $2
+        AND lic_fallback.iso_639_1 = $2
 
     WHERE pil.context = 'venue'
         AND pil.context_uuid = v.uuid

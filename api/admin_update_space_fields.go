@@ -7,12 +7,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateSpaceFields(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-space-fields")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-space-fields")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -79,7 +81,6 @@ func (h *ApiHandler) AdminUpdateSpaceFields(gc *gin.Context) {
 		}
 		txErr := h.CheckOrgPermissionTx(gc, tx, userUuid, orgUuid, app.UserPermEditSpace)
 		if txErr != nil {
-			debugf(txErr.Error())
 			return txErr
 		}
 
@@ -110,7 +111,7 @@ func (h *ApiHandler) AdminUpdateSpaceFields(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Message)
 		return
 	}

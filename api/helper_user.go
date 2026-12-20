@@ -5,6 +5,8 @@ import (
 	"fmt"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) GetUserEmail(ctx context.Context, userUuid string) (string, error) {
 	query := fmt.Sprintf(`
 		SELECT email

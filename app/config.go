@@ -56,7 +56,7 @@ type Config struct {
 }
 
 func (config Config) Print() {
-	fmt.Println("Uranus Config")
+	fmt.Println("Uranus Configuration")
 
 	// Print works on a value copy; never disclose the JWT signing secret.
 	config.JwtSecret = "[redacted]"

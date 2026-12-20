@@ -1,4 +1,5 @@
 UPDATE {{schema}}.space
+
 SET
     name = $2,
     description = $3,
@@ -9,4 +10,5 @@ SET
     web_link = $8,
     accessibility_flags = $9,
     accessibility_summary = $10
+
 WHERE uuid = $1;

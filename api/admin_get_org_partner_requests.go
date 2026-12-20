@@ -4,20 +4,19 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminGetOrgPartnerRequest(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-org-partner-requests")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-org-partner-requests")
 	ctx := gc.Request.Context()
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
-		return
-	}
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok { return }
 
 	rows, err := h.DbPool.Query(ctx, app.UranusInstance.SqlAdminGetOrgPartnerRequests, orgUuid)
 	if err != nil {

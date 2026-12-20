@@ -1,99 +1,127 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	"github.com/jackc/pgx/v5"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	uuid7_utils "github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-var publicStatuses = []string{
-	"released",
-	"cancelled",
-	"deferred",
-	"rescheduled",
-}
-
+// GetEvent returns an event using its event or date identifier.
+//
+// Purpose:
+//   - Loads the requested event in the specified language.
+//   - Includes user-specific information when available.
+//   - Records the event access for analytics.
+//   - Returns the event together with the selected language.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetEvent(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-event")
-	ctx := gc.Request.Context()
+	apiRequest := api_utils.NewRequest(gc, "get-event")
 
-	eventUuid := gc.Param("eventUuid")
-	userUuid := h.userUuid(gc)
-	lang := gc.DefaultQuery("lang", "en")
-
-	dateUuid := ""
-	event, err := h.LoadEventByDateIdentifier(
-		ctx,
-		eventUuid,
-		dateUuid,
-		userUuid,
-		lang)
-	if err != nil {
-		apiRequest.InternalServerError()
-		return
-	}
-
-	h.RecordEventAccess(
-		gc,
-		event,
-		eventUuid,
-		dateUuid,
-		lang,
-	)
-
-	apiRequest.Success(http.StatusOK, event)
-}
-
-func (h *ApiHandler) GetEventByDate(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-event-by-date")
-	ctx := gc.Request.Context()
-	userUuid := h.userUuid(gc)
-
-	eventDateRequest, ok := h.ResolveEventDateRequest(gc, apiRequest)
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
 	if !ok {
 		return
 	}
 
-	eventUuid := eventDateRequest.EventUuid
-	dateUuid := eventDateRequest.DateUuid
-	lang := eventDateRequest.Lang
-
-	// Load everything via shared function
+	lang := gc.DefaultQuery("lang", "en")
 
 	event, err := h.LoadEventByDateIdentifier(
-		ctx,
+		gc.Request.Context(),
 		eventUuid,
-		dateUuid,
-		userUuid,
-		lang)
+		"",
+		h.userUuid(gc),
+		lang,
+	)
 	if err != nil {
-		if err.Error() == "event not found" {
-			apiRequest.NotFound("event not found")
-			return
-		}
-
-		apiRequest.InternalServerError()
+		writeEventError(apiRequest, err)
 		return
 	}
 
+	h.RecordEventAccess(gc, *event, eventUuid, "", lang)
+
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{
+			"event": event,
+			"lang":  lang,
+		},
+	)
+}
+
+// GetEventByDate returns an event with a specific or automatically selected
+// event date.
+//
+// Purpose:
+//   - Resolves the event and date identifiers from the request parameters.
+//   - Loads the requested event date or selects the next upcoming date if no
+//     date is specified.
+//   - Includes user-specific information when available.
+//   - Records the event access for analytics.
+//   - Returns the number of available event dates as response metadata.
+//
+// Status: Active
+// Tested: Verified
+func (h *ApiHandler) GetEventByDate(gc *gin.Context) {
+	apiRequest := api_utils.NewRequest(gc, "get-event-by-date")
+
+	queryParams, ok := h.ResolveEventDateQueryParams(gc, apiRequest)
+	if !ok {
+		return
+	}
+
+	// DateUuid may be empty when the identifier does not exist.
+	// LoadEventByDateIdentifier will then select the next upcoming date.
+	event, err := h.LoadEventByDateIdentifier(
+		gc.Request.Context(),
+		queryParams.EventUuid,
+		queryParams.DateUuid,
+		h.userUuid(gc),
+		queryParams.Lang,
+	)
+	if err != nil {
+		writeEventError(apiRequest, err)
+		return
+	}
+
+	selectedDateUuid := ""
+	if event.Date != nil {
+		selectedDateUuid = event.Date.Uuid
+	}
 	h.RecordEventAccess(
 		gc,
-		event,
-		eventUuid,
-		dateUuid,
-		lang,
+		*event,
+		queryParams.EventUuid,
+		selectedDateUuid,
+		queryParams.Lang,
 	)
 
-	apiRequest.SetMeta("event_date_count", len(event.FurtherDates)+1)
-	apiRequest.Success(http.StatusOK, event)
+	eventDateCount := len(event.FurtherDates)
+	if event.Date != nil {
+		eventDateCount++
+	}
+
+	apiRequest.SetMeta("event_date_count", eventDateCount)
+
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{
+			"event": event,
+			"lang":  queryParams.Lang,
+		},
+	)
 }
 
 func (h *ApiHandler) LoadEventByDateIdentifier(
@@ -102,7 +130,7 @@ func (h *ApiHandler) LoadEventByDateIdentifier(
 	dateUuid string,
 	userUuid string,
 	lang string,
-) (model.EventDetails, error) {
+) (*model.EventDetails, error) {
 
 	var event model.EventDetails
 	var selectedDate *model.EventDate
@@ -110,12 +138,12 @@ func (h *ApiHandler) LoadEventByDateIdentifier(
 
 	// Resolve allowed statuses
 
-	usedStatuses := publicStatuses
+	usedStatuses := model.EventPublicReleaseStatuses
 
 	if len(userUuid) > 0 {
 		permissions, err := h.GetUserEventOrganizerPermissions(ctx, userUuid, eventUuid)
 		if err != nil {
-			return event, err
+			return nil, err
 		}
 
 		if permissions.HasAny(
@@ -124,32 +152,30 @@ func (h *ApiHandler) LoadEventByDateIdentifier(
 				app.UserPermReleaseEvent |
 				app.UserPermViewEventInsights,
 		) {
-			usedStatuses = []string{
-				"draft",
-				"review",
-				"released",
-				"cancelled",
-				"deferred",
-				"rescheduled",
-			}
+			usedStatuses = model.EventAdminReleaseStatuses
 		}
 	}
 
-	// Load event (main query)
+	//--------------------------------------------------------------------------
+	// 	Load event (main query)
+	//--------------------------------------------------------------------------
 
-	eventRow, err := h.DbPool.Query(ctx,
+	eventRows, err := h.DbPool.Query(
+		ctx,
 		app.UranusInstance.SqlGetEvent,
 		eventUuid,
 		lang,
 		usedStatuses,
 	)
 	if err != nil {
-		return event, err
+		return nil, fmt.Errorf("query event %q: %w", eventUuid, err)
 	}
-	defer eventRow.Close()
-
-	if !eventRow.Next() {
-		return event, fmt.Errorf("event not found")
+	defer eventRows.Close()
+	if !eventRows.Next() {
+		if err := eventRows.Err(); err != nil {
+			return nil, fmt.Errorf("read event %q: %w", eventUuid, err)
+		}
+		return nil, app.ErrEventNotFound
 	}
 
 	var (
@@ -159,7 +185,7 @@ func (h *ApiHandler) LoadEventByDateIdentifier(
 		eventLinksJSON []byte
 	)
 
-	err = eventRow.Scan(
+	err = eventRows.Scan(
 		&event.Uuid,
 		&event.ReleaseStatus,
 		&event.ContentLanguage,
@@ -196,11 +222,14 @@ func (h *ApiHandler) LoadEventByDateIdentifier(
 		&eventLinksJSON,
 		&event.LogoMode,
 	)
+
 	if err != nil {
-		return event, err
+		return nil, fmt.Errorf("scan event %q: %w", eventUuid, err)
 	}
 
-	// Cleanup ticket flags
+	//--------------------------------------------------------------------------
+	//	Cleanup ticket flags
+	//--------------------------------------------------------------------------
 
 	var allowedTicketFlags = map[string]struct{}{
 		"advance_ticket":          {},
@@ -211,158 +240,170 @@ func (h *ApiHandler) LoadEventByDateIdentifier(
 
 	event.TicketFlags = app.FilterStrings(event.TicketFlags, allowedTicketFlags)
 
-	// Unmarshal JSON fields
+	//--------------------------------------------------------------------------
+	//	Unmarshal JSON fields
+	//--------------------------------------------------------------------------
 
-	if len(orgLogosJSON) > 0 && string(orgLogosJSON) != "null" {
-		_ = json.Unmarshal(orgLogosJSON, &event.OrgLogos)
+	if err := unmarshalJSONField(
+		orgLogosJSON,
+		&event.OrgLogos,
+		"organization logos",
+	); err != nil {
+		return nil, err
 	}
 
-	if len(imagesJSON) > 0 && string(imagesJSON) != "null" {
-		var images map[string]model.Image
-		if err := json.Unmarshal(imagesJSON, &images); err == nil {
-			event.Images = images
-		}
+	if err := unmarshalJSONField(
+		imagesJSON,
+		&event.Images,
+		"event images",
+	); err != nil {
+		return nil, err
 	}
 
-	if len(eventTypesJSON) > 0 {
-		var eventTypes []model.EventType
-		if err := json.Unmarshal(eventTypesJSON, &eventTypes); err == nil {
-			event.EventTypes = eventTypes
-		}
+	if err := unmarshalJSONField(
+		eventTypesJSON,
+		&event.EventTypes,
+		"event types",
+	); err != nil {
+		return nil, err
 	}
 
-	if len(eventLinksJSON) > 0 {
-		var eventLinks []model.WebLink
-		if err := json.Unmarshal(eventLinksJSON, &eventLinks); err == nil {
-			event.EventLinks = eventLinks
-		}
+	if err := unmarshalJSONField(
+		eventLinksJSON,
+		&event.EventLinks,
+		"event links",
+	); err != nil {
+		return nil, err
 	}
 
-	// Load event dates
+	//--------------------------------------------------------------------------
+	// 	Load event dates
+	//--------------------------------------------------------------------------
 
 	dateRows, err := h.DbPool.Query(ctx,
 		app.UranusInstance.SqlGetEventDates,
 		eventUuid,
 	)
 	if err != nil {
-		return event, err
+		return nil, err
 	}
 	defer dateRows.Close()
 
 	for dateRows.Next() {
-		var edd model.EventDate
+		var date model.EventDate
 		var venueLogos []byte
 
 		err := dateRows.Scan(
-			&edd.Uuid,
-			&edd.EventUuid,
-			&edd.EventReleaseStatus,
-			&edd.StartDate,
-			&edd.StartTime,
-			&edd.EndDate,
-			&edd.EndTime,
-			&edd.EntryTime,
-			&edd.Duration,
-			&edd.AllDay,
-			&edd.VenueUuid,
-			&edd.VenueName,
-			&edd.VenueStreet,
-			&edd.VenueHouseNumber,
-			&edd.VenuePostalCode,
-			&edd.VenueCity,
-			&edd.VenueCountry,
-			&edd.VenueState,
-			&edd.VenueLon,
-			&edd.VenueLat,
-			&edd.VenueWebLink,
-			&edd.VenueSlug,
+			&date.Uuid,
+			&date.EventUuid,
+			&date.EventReleaseStatus,
+			&date.StartDate,
+			&date.StartTime,
+			&date.EndDate,
+			&date.EndTime,
+			&date.EntryTime,
+			&date.Duration,
+			&date.AllDay,
+			&date.VenueUuid,
+			&date.VenueName,
+			&date.VenueStreet,
+			&date.VenueHouseNumber,
+			&date.VenuePostalCode,
+			&date.VenueCity,
+			&date.VenueCountry,
+			&date.VenueState,
+			&date.VenueLon,
+			&date.VenueLat,
+			&date.VenueWebLink,
+			&date.VenueSlug,
 			&venueLogos,
-			&edd.SpaceUuid,
-			&edd.SpaceName,
-			&edd.TotalCapacity,
-			&edd.SeatingCapacity,
-			&edd.BuildingLevel,
-			&edd.SpaceWebLink,
-			&edd.AccessibilityFlags,
-			&edd.AccessibilitySummary,
-			&edd.AccessibilityInfo,
+			&date.SpaceUuid,
+			&date.SpaceName,
+			&date.TotalCapacity,
+			&date.SeatingCapacity,
+			&date.BuildingLevel,
+			&date.SpaceWebLink,
+			&date.AccessibilityFlags,
+			&date.AccessibilitySummary,
+			&date.AccessibilityInfo,
 		)
 		if err != nil {
-			return event, err
+			return nil, fmt.Errorf(
+				"scan event date for event %q: %w",
+				eventUuid,
+				err,
+			)
 		}
 
-		edd.Slug = BuildDateSlug(edd.StartDate, edd.StartTime)
-
-		// Unmarshal JSON fields
-
-		if len(venueLogos) > 0 && string(venueLogos) != "null" {
-			_ = json.Unmarshal(venueLogos, &edd.VenueLogos)
+		if err := unmarshalJSONField(
+			venueLogos,
+			&date.VenueLogos,
+			"venue logos",
+		); err != nil {
+			return nil, err
 		}
 
-		//
-		if edd.AccessibilityFlags != nil {
-			mask, err := strconv.ParseInt(*edd.AccessibilityFlags, 10, 64)
+		if date.AccessibilityFlags != nil {
+			mask, err := strconv.ParseInt(
+				*date.AccessibilityFlags,
+				10,
+				64,
+			)
 			if err != nil {
-				return event, err
+				return nil, fmt.Errorf(
+					"parse accessibility flags for date %q: %w",
+					date.Uuid,
+					err,
+				)
 			}
-			edd.AccessibilityLabels = h.Accessibility.LabelsForMask(mask, lang)
+			date.AccessibilityLabels =
+				h.Accessibility.LabelsForMask(mask, lang)
 		}
 
-		// Split selected vs others
+		date.Slug = BuildDateSlug(date.StartDate, date.StartTime)
 
-		if edd.Uuid == dateUuid {
-			tmp := edd
-			selectedDate = &tmp
+		//--------------------------------------------------------------------------
+		// 	Split selected vs others
+		//--------------------------------------------------------------------------
+
+		if date.Uuid == dateUuid {
+			selected := date
+			selectedDate = &selected
 		} else {
-			furtherDates = append(furtherDates, edd)
+			furtherDates = append(furtherDates, date)
 		}
 	}
 
-	// When no date is requested, select the nearest upcoming date and remove it from further dates.
-
-	if selectedDate == nil && len(furtherDates) > 0 {
-		today := time.Now().In(time.Local).Format("2006-01-02")
-
-		selectedIndex := -1
-		for i := range furtherDates {
-			if furtherDates[i].StartDate >= today {
-				selectedIndex = i
-				break
-			}
-		}
-
-		// No upcoming date: use the latest past date.
-		if selectedIndex == -1 {
-			selectedIndex = len(furtherDates) - 1
-		}
-
-		chosenDate := furtherDates[selectedIndex]
-		selectedDate = &chosenDate
-
-		furtherDates = append(
-			furtherDates[:selectedIndex],
-			furtherDates[selectedIndex+1:]...,
+	if err := dateRows.Err(); err != nil {
+		return nil, fmt.Errorf(
+			"read event dates for event %q: %w",
+			eventUuid,
+			err,
 		)
-	} else {
-		event.DateMatch = true
 	}
 
+	// When no date is requested, select the nearest upcoming date and remove
+	// it from further dates.
+
+	dateWasRequested := dateUuid != ""
+	dateWasFound := selectedDate != nil
+	if selectedDate == nil && len(furtherDates) > 0 {
+		selectedIndex := findNextEventDate(furtherDates)
+		if selectedIndex >= 0 {
+			chosenDate := furtherDates[selectedIndex]
+			selectedDate = &chosenDate
+			furtherDates = append(
+				furtherDates[:selectedIndex],
+				furtherDates[selectedIndex+1:]...,
+			)
+		}
+	}
 	event.Date = selectedDate
 	event.FurtherDates = furtherDates
+	// True only if the originally requested date was found.
+	event.DateMatch = dateWasRequested && dateWasFound
 
-	return event, nil
-}
-
-func intFromAny(v interface{}) int {
-	switch t := v.(type) {
-	case int32:
-		return int(t)
-	case int64:
-		return int(t)
-	case int:
-		return t
-	}
-	return 0
+	return &event, nil
 }
 
 func (h *ApiHandler) RecordEventAccess(
@@ -398,4 +439,188 @@ func (h *ApiHandler) RecordEventAccess(
 			lang,
 		)
 	}
+}
+
+func writeEventError(
+	apiRequest *api_utils.Request,
+	err error,
+) {
+	switch {
+	case errors.Is(err, app.ErrEventNotFound),
+		errors.Is(err, app.ErrEventDateNotFound):
+		apiRequest.Error(http.StatusNotFound, err.Error())
+	case errors.Is(err, app.ErrForbidden),
+		errors.Is(err, app.ErrPermissionDenied):
+		apiRequest.Error(http.StatusForbidden, err.Error())
+	default:
+		debugf("%s: %v", apiRequest.ResponseType, err)
+		apiRequest.Error(
+			http.StatusInternalServerError,
+			"internal server error",
+		)
+	}
+}
+
+func unmarshalJSONField(
+	data []byte,
+	target any,
+	field string,
+) error {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+		return nil
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		return fmt.Errorf("decode %s: %w", field, err)
+	}
+	return nil
+}
+
+func findNextEventDate(dates []model.EventDate) int {
+	if len(dates) == 0 {
+		return -1
+	}
+
+	today := time.Now().
+		In(time.Local).
+		Format("2006-01-02")
+
+	for i := range dates {
+		if dates[i].StartDate >= today {
+			return i
+		}
+	}
+
+	// No upcoming date: use the last date.
+	return len(dates) - 1
+}
+
+// ResolveEventDateQueryParams reads the required event UUID and date identifier
+// from the request, determines the requested language, and stores request
+// metadata for the API response. If the date identifier is a valid UUID, it
+// is used directly. Otherwise, the identifier is treated as a date slug and
+// resolved to an event-date UUID. If the slug does not match an existing date,
+// the function returns a valid request with an empty DateUuid so the caller
+// can select a fallback date, such as the next upcoming event date. For
+// missing parameters or unexpected errors, it returns false and writes an
+// appropriate error response when necessary.
+func (h *ApiHandler) ResolveEventDateQueryParams(
+	gc *gin.Context,
+	apiRequest *api_utils.Request,
+) (*model.EventDateQueryParams, bool) {
+	ctx := gc.Request.Context()
+
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
+		return nil, false
+	}
+
+	dateIdentifier, ok := apiRequest.RequiredParam(gc, "dateIdentifier")
+	if !ok {
+		return nil, false
+	}
+
+	lang := gc.DefaultQuery("lang", "en")
+
+	queryParams := &model.EventDateQueryParams{
+		Lang:      lang,
+		EventUuid: eventUuid,
+		DateUuid:  "",
+	}
+
+	apiRequest.SetMeta("event_uuid", eventUuid)
+	apiRequest.SetMeta("date_identifier", dateIdentifier)
+	apiRequest.SetMeta("lang", lang)
+
+	// The identifier is already a Uuid.
+	if uuid7_utils.IsValidUuidv7(dateIdentifier) {
+		queryParams.DateUuid = dateIdentifier
+		return queryParams, true
+	}
+
+	// Try to resolve a date slug.
+	dateUuid, err := h.ResolveEventDateUuidFromSlug(
+		ctx,
+		eventUuid,
+		dateIdentifier,
+	)
+
+	switch {
+	case err == nil:
+		queryParams.DateUuid = dateUuid
+		return queryParams, true
+
+	case errors.Is(err, app.ErrEventDateNotFound):
+		// Unknown slug: use the fallback date.
+		queryParams.DateUuid = ""
+		return queryParams, true
+
+	default:
+		debugf(
+			"resolve event date %q for event %q: %v",
+			dateIdentifier,
+			eventUuid,
+			err,
+		)
+
+		apiRequest.Error(
+			http.StatusInternalServerError,
+			"internal server error",
+		)
+		return nil, false
+	}
+}
+
+func (h *ApiHandler) ResolveEventDateUuidFromSlug(
+	ctx context.Context,
+	eventUuid string,
+	slug string,
+) (string, error) {
+	// Slug format: YYYYMMDDHHMM
+	if len(slug) != 12 {
+		return "", app.ErrEventDateNotFound
+	}
+
+	for _, r := range slug {
+		if r < '0' || r > '9' {
+			return "", app.ErrEventDateNotFound
+		}
+	}
+
+	date := fmt.Sprintf(
+		"%s-%s-%s",
+		slug[0:4],
+		slug[4:6],
+		slug[6:8],
+	)
+
+	startTime := fmt.Sprintf(
+		"%s:%s",
+		slug[8:10],
+		slug[10:12],
+	)
+
+	var dateUuid string
+
+	err := h.DbPool.QueryRow(
+		ctx,
+		app.UranusInstance.SqlResolveEventDateUuidFromSlug,
+		eventUuid,
+		date,
+		startTime,
+	).Scan(&dateUuid)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", app.ErrEventDateNotFound
+	}
+
+	if err != nil {
+		return "", fmt.Errorf(
+			"resolve event date slug %q: %w",
+			slug,
+			err,
+		)
+	}
+
+	return dateUuid, nil
 }

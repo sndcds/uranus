@@ -2,11 +2,13 @@ SELECT
     p.uuid,
     p.name,
     p.description,
-    uol.permissions
+    oml.permissions
+
 FROM {{schema}}.portal p
 
-LEFT JOIN {{schema}}.user_organization_link uol
-ON uol.org_uuid = p.org_uuid
-AND uol.user_uuid = $2::uuid
+LEFT JOIN {{schema}}.organization_member_link oml
+    ON oml.org_uuid = p.org_uuid
+    AND oml.user_uuid = $2::uuid
+    AND oml.has_joined = TRUE
 
 WHERE p.org_uuid = $1::uuid

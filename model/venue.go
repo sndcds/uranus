@@ -22,3 +22,21 @@ type Venue struct {
 	Scope        string           `json:"scope"`
 	Images       map[string]Image `json:"images,omitempty"`
 }
+
+type VenueInfo struct {
+	Uuid    string               `json:"uuid"`
+	OrgUuid string               `json:"org_uuid"`
+	Name    string               `json:"name"`
+	City    *string              `json:"city"`
+	Country *string              `json:"country"`
+	Point   *string              `json:"point"`
+	Scope   string               `json:"scope"`
+	Spaces  []ChoosableSpaceInfo `json:"spaces"`
+}
+
+type ChoosableVenueInfo struct {
+	Uuid    string  `json:"uuid"`
+	Name    *string `json:"name"`
+	City    *string `json:"city"`
+	Country *string `json:"country"`
+}

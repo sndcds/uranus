@@ -5,53 +5,89 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus/query_utils"
 )
 
+// GetChoosableCurrencies returns the available currencies grouped by language.
+//
+// Purpose:
+//   - Accepts one or more comma-separated ISO 639-1 language codes.
+//   - Defaults to Danish, German, and English when no language is specified.
+//   - Returns currency codes and translated names.
+//   - Groups the results by language.
+//   - Orders currencies alphabetically by translated name.
+//   - Includes all requested languages, even when no translations are available.
+//   - Includes the requested languages and number of currencies per language as response metadata.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetChoosableCurrencies(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-choosable-currencies")
+	apiRequest := api_utils.NewRequest(gc, "get-choosable-currencies")
 	ctx := gc.Request.Context()
 
-	onceCurrencies.Do(func() {
-		currenciesOptionsQuery = fmt.Sprintf(`
-			SELECT code AS id, name FROM %s.currency WHERE iso_639_1 = $1 ORDER BY name`,
-			h.DbSchema)
-	})
-
-	lang := gc.DefaultQuery("lang", "en")
-	apiRequest.SetMeta("language", lang)
-
-	rows, err := h.DbPool.Query(ctx, currenciesOptionsQuery, lang)
+	languages, err := query_utils.GetLanguagesIso639_1(gc, "da,de,en")
 	if err != nil {
-		apiRequest.InternalServerError()
+		apiRequest.Error(http.StatusBadRequest, err.Error())
+		return
+	}
+
+	apiRequest.SetMeta("languages", languages)
+
+	query := fmt.Sprintf(`
+		SELECT iso_639_1, code, name
+		FROM %s.currency
+		WHERE iso_639_1 = ANY($1::text[])
+		ORDER BY iso_639_1, LOWER(name)`,
+		h.DbSchema,
+	)
+
+	rows, err := h.DbPool.Query(ctx, query, languages)
+	if err != nil {
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.DatabaseError()
 		return
 	}
 	defer rows.Close()
 
-	type OptionType struct {
+	type Currency struct {
 		Id   *string `json:"id"`
 		Name *string `json:"name"`
 	}
 
-	var options []OptionType
+	// Initialize an empty result for every requested language.
+	currencies := make(map[string][]Currency, len(languages))
+	for _, language := range languages {
+		currencies[language] = make([]Currency, 0)
+	}
 
 	for rows.Next() {
-		var option OptionType
-		if err := rows.Scan(
-			&option.Id,
-			&option.Name,
-		); err != nil {
-			apiRequest.InternalServerError()
+		var (
+			lang     string
+			currency Currency
+		)
+
+		if err := rows.Scan(&lang, &currency.Id, &currency.Name); err != nil {
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
+			apiRequest.DatabaseError()
 			return
 		}
-		options = append(options, option)
+
+		currencies[lang] = append(currencies[lang], currency)
 	}
 
 	if err := rows.Err(); err != nil {
-		apiRequest.InternalServerError()
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.DatabaseError()
 		return
 	}
 
-	apiRequest.SetMeta("currency_count", len(options))
-	apiRequest.Success(http.StatusOK, options)
+	// Number of currencies per language.
+	currencyCount := make(map[string]int, len(currencies))
+	for language, items := range currencies {
+		currencyCount[language] = len(items)
+	}
+
+	apiRequest.SetMeta("currency_count", currencyCount)
+	apiRequest.Success(http.StatusOK, currencies)
 }

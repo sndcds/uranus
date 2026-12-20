@@ -8,18 +8,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) UpdateOrgFields(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-org-fields")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-org-fields")
 	ctx := gc.Request.Context()
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("org_uuid", orgUuid)
 
 	var payload struct {
@@ -112,7 +114,7 @@ func (h *ApiHandler) UpdateOrgFields(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.DatabaseError()
 		return
 	}

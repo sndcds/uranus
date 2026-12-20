@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/sndcds/uranus/app"
 )
 
 // StoreExchangeRates stores exchange rates in PostgreSQL.
@@ -37,6 +38,7 @@ func StoreExchangeRates(
 	batch := &pgx.Batch{}
 
 	for _, rate := range rates {
+		app.Debugf("Storing exchange rate for %v", rate)
 		batch.Queue(
 			query,
 			rate.Date,

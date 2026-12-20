@@ -4,25 +4,34 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// GetOrg returns an organization by its UUID.
+//
+// Purpose:
+//   - Requires an organization UUID as a request parameter.
+//   - Retrieves the organization details from the database.
+//   - Includes non-null database fields in the response.
+//   - Returns the organization data together with the number of returned fields.
+//   - Returns Not Found if the organization does not exist.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetOrg(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-org")
+	apiRequest := api_utils.NewRequest(gc, "get-org")
 	ctx := gc.Request.Context()
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("parameter orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
-	apiRequest.SetMeta("org_uuid", orgUuid)
 
 	query := app.UranusInstance.SqlGetOrg
 	rows, err := h.DbPool.Query(ctx, query, orgUuid)
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -36,17 +45,22 @@ func (h *ApiHandler) GetOrg(gc *gin.Context) {
 	fieldDescriptions := rows.FieldDescriptions()
 	values, err := rows.Values()
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
 
-	response := make(map[string]interface{}, len(values))
+	organization := make(map[string]interface{}, len(values))
 	for i, fd := range fieldDescriptions {
 		if values[i] != nil {
-			response[string(fd.Name)] = values[i]
+			organization[string(fd.Name)] = values[i]
 		}
 	}
 
-	apiRequest.Success(http.StatusOK, response)
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{
+			"organization": organization,
+		},
+	)
 }

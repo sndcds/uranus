@@ -30,8 +30,13 @@ SELECT
     space_data.web_link AS space_link
 
 FROM {{schema}}.event_date ed
-JOIN {{schema}}.event e ON ed.event_uuid = e.uuid
-LEFT JOIN {{schema}}.venue v ON v.uuid = COALESCE(ed.venue_uuid, e.venue_uuid)
+
+JOIN {{schema}}.event e
+    ON ed.event_uuid = e.uuid
+
+LEFT JOIN {{schema}}.venue v
+    ON v.uuid = COALESCE(ed.venue_uuid, e.venue_uuid)
+
 LEFT JOIN LATERAL(
     SELECT *
     FROM {{schema}}.space s2
@@ -43,4 +48,5 @@ LEFT JOIN LATERAL(
 ) space_data ON TRUE
 
 WHERE e.uuid = $1
+
 ORDER BY ed.start_date, ed.start_time

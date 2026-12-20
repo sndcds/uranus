@@ -51,7 +51,7 @@ SELECT
     e.custom,
     e.style,
     e.logo_mode,
-    (uol.permissions & (1 << 27)) <> 0 AS can_release
+    (oml.permissions & (1 << 27)) <> 0 AS can_release
 
 FROM {{schema}}.event e
 
@@ -63,11 +63,12 @@ LEFT JOIN {{schema}}.venue v
 
 LEFT JOIN {{schema}}.currency cu
     ON cu.code = e.currency
-        AND cu.iso_639_1 = $2
+    AND cu.iso_639_1 = $2
 
-LEFT JOIN {{schema}}.user_organization_link uol
-    ON uol.org_uuid = o.uuid
-        AND uol.user_uuid = $3::uuid
+LEFT JOIN {{schema}}.organization_member_link oml
+    ON oml.org_uuid = o.uuid
+    AND oml.user_uuid = $3::uuid
+    AND oml.has_joined = TRUE
 
 LEFT JOIN LATERAL(
     SELECT *
@@ -76,7 +77,7 @@ LEFT JOIN LATERAL(
     LIMIT 1
 ) sd ON TRUE
 
-WHERE (uol.permissions & $4) <> 0
+WHERE (oml.permissions & $4) <> 0
     AND e.uuid = $1::uuid
 
 LIMIT 1

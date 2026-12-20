@@ -24,15 +24,15 @@ FROM {{schema}}.venue v
 
 LEFT JOIN {{schema}}.pluto_image_link pil
     ON pil.context = 'venue'
-        AND pil.context_uuid = v.uuid
-        AND pil.identifier = 'main_logo'
+    AND pil.context_uuid = v.uuid
+    AND pil.identifier = 'main_logo'
 
 LEFT JOIN {{schema}}.venue_type vt
     ON vt.key = v.type
 
 LEFT JOIN {{schema}}.portal_geometry pg
     ON $6::uuid IS NOT NULL
-        AND pg.uuid = $6::uuid
+    AND pg.uuid = $6::uuid
 
 WHERE v.point IS NOT NULL
     AND ST_Within(

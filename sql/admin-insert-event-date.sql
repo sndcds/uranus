@@ -13,6 +13,7 @@ INSERT INTO {{schema}}.event_date (
     all_day,
     created_by
 )
+
 VALUES (
     $1::uuid,
     $2::uuid,

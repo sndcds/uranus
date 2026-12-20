@@ -2,88 +2,51 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	"github.com/jackc/pgx/v5"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 )
 
+// GetPortal returns a portal identified by its UUID or slug.
+//
+// Purpose:
+//   - Requires a portal identifier as a request parameter.
+//   - Resolves the identifier as a UUIDv7 when valid, otherwise as a slug.
+//   - Retrieves the portal's organization, descriptive, filtering, and
+//     configuration data.
+//   - Includes image and logo URLs when available.
+//   - Returns the portal data as a structured JSON response.
+//   - Returns an error if the portal cannot be found or retrieved.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetPortal(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-portal")
+	apiRequest := api_utils.NewRequest(gc, "get-portal")
 	ctx := gc.Request.Context()
 
-	portalUuid := gc.Param("uuid")
-	if portalUuid == "" {
-		apiRequest.Required("uuid is required")
-		return
-	}
-
-	var portal struct {
-		Uuid                string          `json:"uuid"`
-		Name                string          `json:"name"`
-		Description         *string         `json:"description"`
-		OrgUuid             string          `json:"org_uuid"`
-		SpatialFilterMode   *string         `json:"spatial_filter_mode"`
-		Prefilter           json.RawMessage `json:"prefilter"`
-		Geometry            json.RawMessage `json:"geometry"`
-		Style               json.RawMessage `json:"style"`
-		Header              json.RawMessage `json:"header"`
-		Footer              json.RawMessage `json:"footer"`
-		WebLogoUuid         *string         `json:"web_logo_uuid"`
-		BackgroundImageUuid *string         `json:"background_image_uuid"`
-		FooterLogoUuid      *string         `json:"footer_logo_uuid"`
-	}
-
-	err := h.DbPool.QueryRow(
-		ctx,
-		app.UranusInstance.SqlGetPortal,
-		portalUuid,
-	).Scan(
-		&portal.Uuid,
-		&portal.Name,
-		&portal.Description,
-		&portal.OrgUuid,
-		&portal.SpatialFilterMode,
-		&portal.Prefilter,
-		&portal.Geometry,
-		&portal.Style,
-		&portal.Header,
-		&portal.Footer,
-		&portal.WebLogoUuid,
-		&portal.BackgroundImageUuid,
-		&portal.FooterLogoUuid,
-	)
-	if err != nil {
-		debugf(err.Error())
-		apiRequest.Error(http.StatusBadRequest, "get portal failed")
-		return
-	}
-
-	apiRequest.Success(http.StatusOK, portal)
-}
-
-func (h *ApiHandler) GetPortal2(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-portal2")
-	ctx := gc.Request.Context()
-
-	portalIdentifier := gc.Param("portalIdentifier")
-	if portalIdentifier == "" {
-		apiRequest.Required("portalIdentifier is required")
+	portalIdentifier, ok := apiRequest.RequiredParam(gc, "portalIdentifier")
+	if !ok {
 		return
 	}
 
 	var condition string
-
-	if grains_uuid.IsValidUuidv7(portalIdentifier) {
+	if uuid7_utils.IsValidUuidv7(portalIdentifier) {
 		condition = "WHERE uuid = $1::uuid"
 	} else {
 		condition = "WHERE slug = $1::text"
 	}
 
-	query := strings.Replace(app.UranusInstance.SqlGetPortal2, "{{condition}}", condition, 1)
+	query := strings.Replace(
+		app.UranusInstance.SqlGetPortal,
+		"{{condition}}",
+		condition,
+		1)
 
 	var portal struct {
 		Uuid               string           `json:"uuid"`
@@ -120,11 +83,17 @@ func (h *ApiHandler) GetPortal2(gc *gin.Context) {
 		&portal.FooterLogoUrl,
 		&portal.Config,
 	)
+
 	if err != nil {
-		debugf(err.Error())
-		apiRequest.Error(http.StatusBadRequest, "get portal2 failed")
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		if errors.Is(err, pgx.ErrNoRows) {
+			apiRequest.Error(http.StatusNotFound, "portal not found")
+			return
+		}
+
+		apiRequest.DatabaseError()
 		return
 	}
 
-	apiRequest.Success(http.StatusOK, portal)
+	apiRequest.Success(http.StatusOK, gin.H{"portal": portal})
 }

@@ -6,7 +6,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
 type TransportStationResult struct {
@@ -23,14 +23,16 @@ type TransportStationResult struct {
 	DistanceMeters      float64  `json:"distance_m"` // calculated
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) GetTransportStations(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "transport-stations")
+	apiRequest := api_utils.NewRequest(gc, "transport-stations")
 	ctx := gc.Request.Context()
 
 	// Parse query params
 	latStr := gc.Query("lat")
 	lonStr := gc.Query("lon")
-	radius := GetContextParamIntDefault(gc, "radius", 5000)
+	radius := GetRequestIntDefault(gc, "radius", 5000)
 	apiRequest.SetMeta("radius", radius)
 
 	if latStr == "" || lonStr == "" {

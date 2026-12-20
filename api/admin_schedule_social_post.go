@@ -7,13 +7,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminScheduleSocialPost(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-schedule-social-post")
+	apiRequest := api_utils.NewRequest(gc, "admin-schedule-social-post")
 	if !app.ValidUuid(h.userUuid(gc)) {
 		apiRequest.Error(http.StatusUnauthorized, "authentication required")
 		return
@@ -25,7 +27,7 @@ func (h *ApiHandler) AdminScheduleSocialPost(gc *gin.Context) {
 	var payload struct {
 		ScheduledAt time.Time `json:"scheduled_at"`
 	}
-	if err := grains_api.BindJSONStrict(gc, &payload); err != nil {
+	if err := api_utils.BindJSONStrict(gc, &payload); err != nil {
 		apiRequest.PayloadError()
 		return
 	}
@@ -43,7 +45,7 @@ func (h *ApiHandler) AdminScheduleSocialPost(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminCancelSocialPost(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-cancel-social-post")
+	apiRequest := api_utils.NewRequest(gc, "admin-cancel-social-post")
 	if !app.ValidUuid(h.userUuid(gc)) {
 		apiRequest.Error(http.StatusUnauthorized, "authentication required")
 		return

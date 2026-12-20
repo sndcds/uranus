@@ -27,7 +27,8 @@ base AS (
         ep.categories,
 
         CASE
-            WHEN edp.release_status IS NULL OR edp.release_status = 'inherited'
+            WHEN edp.release_status IS NULL
+                OR edp.release_status = 'inherited'
             THEN ep.release_status
             ELSE edp.release_status
         END AS release_status,
@@ -41,6 +42,7 @@ base AS (
         ) AS rn
 
     FROM {{schema}}.event_date_projection edp
+
     JOIN {{schema}}.event_projection ep
         ON ep.event_uuid = edp.event_uuid
 
@@ -81,8 +83,11 @@ events_agg AS (
             )
             ORDER BY start_time, event_date_uuid
         ) AS events
+
     FROM base
+
     WHERE rn <= 15
+
     GROUP BY event_day
 )
 
@@ -92,6 +97,11 @@ SELECT
     GREATEST(COALESCE(dc.total_count, 0) - 15, 0) AS more_count
 
 FROM week_days d
-LEFT JOIN events_agg e ON e.event_day = d.day
-LEFT JOIN daily_counts dc ON dc.event_day = d.day
+
+LEFT JOIN events_agg e
+    ON e.event_day = d.day
+
+LEFT JOIN daily_counts dc
+    ON dc.event_day = d.day
+
 ORDER BY d.day

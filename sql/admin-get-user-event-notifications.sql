@@ -7,7 +7,7 @@ WITH event_check AS (
         CASE
             WHEN e.release_status IN ('draft', 'review')
                 THEN e.release_status
-            ELSE NULL
+                ELSE NULL
             END AS release_status,
 
         e.online_link,
@@ -97,9 +97,10 @@ SELECT
 
 FROM event_check ec
 
-JOIN {{schema}}.user_organization_link uol
-    ON uol.user_uuid = $1::uuid
-       AND uol.org_uuid = $2::uuid
+JOIN {{schema}}.organization_member_link oml
+    ON oml.user_uuid = $1::uuid
+    AND oml.org_uuid = $2::uuid
+    AND oml.has_joined = TRUE
 
 LEFT JOIN {{schema}}.organization o
     ON o.uuid = ec.org_uuid
@@ -110,7 +111,7 @@ LEFT JOIN {{schema}}.venue v
 WHERE  ec.release_status IN ('draft', 'review')
     AND (
         ec.event_date_count = 0
-        OR ec.first_date <= CURRENT_DATE + ($3 * interval '1 day')
+            OR ec.first_date <= CURRENT_DATE + ($3 * interval '1 day')
     )
 
 ORDER BY

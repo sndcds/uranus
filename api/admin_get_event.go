@@ -8,47 +8,101 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// Purpose: Retrieves the complete administrative details of the specified event,
+// including its event types, images, links, and dates.
+// Supports language selection through the lang query parameter.
+// Loads the event and all related data within a single database transaction.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Requires an authenticated user.
+//   - Requires either UserPermEditEvent or UserPermViewEventInsights
+//     for the organization associated with the event.
+//   - Access is enforced by SqlAdminGetEvent.
+
 func (h *ApiHandler) AdminGetEvent(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-event")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-event")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		apiRequest.Required("Parameter eventUuid is required")
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
 
 	lang := gc.DefaultQuery("lang", "en")
-	apiRequest.SetMeta("language", lang)
+	apiRequest.SetMeta("lang", lang)
 
-	event, err := h.loadAdminEvent(ctx, eventUuid, lang, userUuid)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			apiRequest.Error(http.StatusNotFound, "Event not found")
-			return
+	var event model.AdminEvent
+
+	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
+		var err error
+
+		event, err = h.loadAdminEventTx(ctx, tx, eventUuid, lang, userUuid)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return &ApiTxError{
+					Code: http.StatusNotFound,
+					Err:  fmt.Errorf("event not found"),
+				}
+			}
+
+			debugf("%s, %v", apiRequest.ResponseType, err.Error())
+			return TxInternalError(err)
 		}
-		debugf("%v", err)
-		apiRequest.InternalServerError()
+
+		return nil
+	})
+
+	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
+		apiRequest.Error(txErr.Code, txErr.Message)
 		return
 	}
-	apiRequest.Success(http.StatusOK, event)
+
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{"event": event})
 }
 
-// loadAdminEvent applies the same organizer permissions to details and quality reports.
-// Any failed relation query aborts the load to avoid evaluating incomplete data.
-func (h *ApiHandler) loadAdminEvent(ctx context.Context, eventUuid, lang, userUuid string) (model.AdminEvent, error) {
+// Purpose: Loads the complete administrative event data and its related records
+// using the supplied database transaction.
+// Retrieves the event's basic details, types, images, links, and dates.
+// Returns an error if any query or row scan fails, preventing incomplete event
+// data from being returned.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Requires either UserPermEditEvent or UserPermViewEventInsights
+//     for the organization associated with the event.
+//   - Access is enforced by SqlAdminGetEvent.
+
+func (h *ApiHandler) loadAdminEventTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	eventUuid, lang, userUuid string,
+) (model.AdminEvent, error) {
+	var event model.AdminEvent
+
 	permission := app.UserPermEditEvent | app.UserPermViewEventInsights
 
-	row := h.DbPool.QueryRow(ctx, app.UranusInstance.SqlAdminGetEvent, eventUuid, lang, userUuid, permission)
-
 	// Basic Event
-	var event model.AdminEvent
+	row := tx.QueryRow(
+		ctx,
+		app.UranusInstance.SqlAdminGetEvent,
+		eventUuid,
+		lang,
+		userUuid,
+		permission,
+	)
+
 	err := row.Scan(
 		&event.Uuid,
 		&event.ExternalId,
@@ -110,108 +164,184 @@ func (h *ApiHandler) loadAdminEvent(ctx context.Context, eventUuid, lang, userUu
 	}
 
 	// Event Types
-	rows, err := h.DbPool.Query(ctx, app.UranusInstance.SqlAdminGetEventTypes, eventUuid, lang)
-	if err != nil {
-		return event, fmt.Errorf("event relations: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var et model.EventType
-		if err := rows.Scan(&et.Type, &et.TypeName, &et.Genre, &et.GenreName); err != nil {
-			return event, fmt.Errorf("event types: %w", err)
+	err = func() error {
+		rows, err := tx.Query(
+			ctx,
+			app.UranusInstance.SqlAdminGetEventTypes,
+			eventUuid,
+			lang,
+		)
+		if err != nil {
+			return fmt.Errorf("event relations: %w", err)
 		}
-		event.EventTypes = append(event.EventTypes, et)
-	}
+		defer rows.Close()
 
-	if err := rows.Err(); err != nil {
-		return event, fmt.Errorf("event relations: %w", err)
+		for rows.Next() {
+			var et model.EventType
+
+			if err := rows.Scan(
+				&et.Type,
+				&et.TypeName,
+				&et.Genre,
+				&et.GenreName,
+			); err != nil {
+				return fmt.Errorf("event types: %w", err)
+			}
+
+			event.EventTypes = append(event.EventTypes, et)
+		}
+
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("event types: %w", err)
+		}
+
+		return nil
+	}()
+	if err != nil {
+		return event, err
 	}
 
 	// Event Images
-	rows, err = h.DbPool.Query(ctx, app.UranusInstance.SqlAdminGetEventImages, eventUuid)
-	if err != nil {
-		return event, fmt.Errorf("event relations: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var img model.Image
-		if err := rows.Scan(&img.Uuid, &img.Identifier, &img.FocusX, &img.FocusY, &img.Alt, &img.Copyright, &img.Creator, &img.License, &img.Width, &img.Height); err != nil {
-			return event, fmt.Errorf("event images: %w", err)
+	err = func() error {
+		rows, err := tx.Query(
+			ctx,
+			app.UranusInstance.SqlAdminGetEventImages,
+			eventUuid,
+		)
+		if err != nil {
+			return fmt.Errorf("event relations: %w", err)
 		}
-		img.Url = ImageUrl(img.Uuid)
-		event.Images = append(event.Images, img)
-	}
+		defer rows.Close()
 
-	if err := rows.Err(); err != nil {
-		return event, fmt.Errorf("event relations: %w", err)
+		for rows.Next() {
+			var img model.Image
+
+			if err := rows.Scan(
+				&img.Uuid,
+				&img.Identifier,
+				&img.FocusX,
+				&img.FocusY,
+				&img.Alt,
+				&img.Copyright,
+				&img.Creator,
+				&img.License,
+				&img.Width,
+				&img.Height,
+			); err != nil {
+				return fmt.Errorf("event images: %w", err)
+			}
+
+			img.Url = ImageUrl(img.Uuid)
+			event.Images = append(event.Images, img)
+		}
+
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("event images: %w", err)
+		}
+
+		return nil
+	}()
+	if err != nil {
+		return event, err
 	}
 
 	// Event Links
-	rows, err = h.DbPool.Query(ctx, app.UranusInstance.SqlAdminGetEventLinks, eventUuid)
-	if err != nil {
-		return event, fmt.Errorf("event relations: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var link model.WebLink
-		if err := rows.Scan(&link.Label, &link.Type, &link.Url); err != nil {
-			return event, fmt.Errorf("event links: %w", err)
-		}
-		event.EventLinks = append(event.EventLinks, link)
-	}
-
-	if err := rows.Err(); err != nil {
-		return event, fmt.Errorf("event relations: %w", err)
-	}
-
-	// Dates
-	rows, err = h.DbPool.Query(ctx, app.UranusInstance.SqlAdminGetEventDates, eventUuid)
-	if err != nil {
-		return event, fmt.Errorf("event relations: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var date model.AdminEventDate
-		err := rows.Scan(
-			&date.Uuid,
-			&date.EventUuid,
-			&date.ReleaseStatus,
-			&date.StartDate,
-			&date.StartTime,
-			&date.EndDate,
-			&date.EndTime,
-			&date.EntryTime,
-			&date.Duration,
-			&date.AllDay,
-			&date.AccessibilityInfo,
-			&date.VenueUuid,
-			&date.VenueName,
-			&date.VenueStreet,
-			&date.VenueHouseNumber,
-			&date.VenuePostalCode,
-			&date.VenueCity,
-			&date.VenueCountry,
-			&date.VenueState,
-			&date.VenueLon,
-			&date.VenueLat,
-			&date.VenueLink,
-			&date.SpaceUuid,
-			&date.SpaceName,
-			&date.SpaceTotalCapacity,
-			&date.SpaceSeatingCapacity,
-			&date.SpaceBuildingLevel,
-			&date.SpaceLink,
+	err = func() error {
+		rows, err := tx.Query(
+			ctx,
+			app.UranusInstance.SqlAdminGetEventLinks,
+			eventUuid,
 		)
-
 		if err != nil {
-			return event, fmt.Errorf("event dates: %w", err)
+			return fmt.Errorf("event relations: %w", err)
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var link model.WebLink
+
+			if err := rows.Scan(
+				&link.Label,
+				&link.Type,
+				&link.Url,
+			); err != nil {
+				return fmt.Errorf("event links: %w", err)
+			}
+
+			event.EventLinks = append(event.EventLinks, link)
 		}
 
-		event.EventDates = append(event.EventDates, date)
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("event links: %w", err)
+		}
+
+		return nil
+	}()
+	if err != nil {
+		return event, err
 	}
 
-	if err := rows.Err(); err != nil {
-		return event, fmt.Errorf("event relations: %w", err)
+	// Event Dates
+	err = func() error {
+		rows, err := tx.Query(
+			ctx,
+			app.UranusInstance.SqlAdminGetEventDates,
+			eventUuid,
+		)
+		if err != nil {
+			return fmt.Errorf("event relations: %w", err)
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var date model.AdminEventDate
+
+			err := rows.Scan(
+				&date.Uuid,
+				&date.EventUuid,
+				&date.ReleaseStatus,
+				&date.StartDate,
+				&date.StartTime,
+				&date.EndDate,
+				&date.EndTime,
+				&date.EntryTime,
+				&date.Duration,
+				&date.AllDay,
+				&date.AccessibilityInfo,
+				&date.VenueUuid,
+				&date.VenueName,
+				&date.VenueStreet,
+				&date.VenueHouseNumber,
+				&date.VenuePostalCode,
+				&date.VenueCity,
+				&date.VenueCountry,
+				&date.VenueState,
+				&date.VenueLon,
+				&date.VenueLat,
+				&date.VenueLink,
+				&date.SpaceUuid,
+				&date.SpaceName,
+				&date.SpaceTotalCapacity,
+				&date.SpaceSeatingCapacity,
+				&date.SpaceBuildingLevel,
+				&date.SpaceLink,
+			)
+
+			if err != nil {
+				return fmt.Errorf("event dates: %w", err)
+			}
+
+			event.EventDates = append(event.EventDates, date)
+		}
+
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("event dates: %w", err)
+		}
+
+		return nil
+	}()
+	if err != nil {
+		return event, err
 	}
 
 	return event, nil

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/sql_utils"
 )
@@ -47,7 +47,8 @@ type venueResponse struct {
 }
 
 type venuesResponse struct {
-	Venues []venueResponse `json:"venues"`
+	Venues     []venueResponse `json:"venues"`
+	VenueCount int             `json:"venue_count"`
 }
 
 type venueFilters struct {
@@ -57,8 +58,17 @@ type venueFilters struct {
 	LimitClause   string
 }
 
+// GetVenueTypeSummary returns aggregated venue counts grouped by venue type.
+//
+// Purpose:
+//   - Returns the number of venues grouped by venue type.
+//   - Applies the requested venue filters.
+//   - Returns the aggregated summary as JSON.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetVenueTypeSummary(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-venue-type-summary")
+	apiRequest := api_utils.NewRequest(gc, "get-venue-type-summary")
 	ctx := gc.Request.Context()
 
 	filters, err := h.buildVenueFilters(gc, false)
@@ -70,15 +80,16 @@ func (h *ApiHandler) GetVenueTypeSummary(gc *gin.Context) {
 	query := app.UranusInstance.SqlGetVenuesSummary
 	query = strings.Replace(query, "{{conditions}}", filters.ConditionsStr, 1)
 
-	data, err := json.MarshalIndent(filters, "", "  ")
-	if err == nil {
-		debugf(string(data))
+	_, err = json.MarshalIndent(filters, "", "  ")
+	if err != nil {
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.InternalServerError()
 	}
 
 	var summary json.RawMessage
 	err = h.DbPool.QueryRow(ctx, query, filters.Args...).Scan(&summary)
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -86,8 +97,20 @@ func (h *ApiHandler) GetVenueTypeSummary(gc *gin.Context) {
 	apiRequest.Success(http.StatusOK, summary)
 }
 
+// GetVenues returns a filtered and paginated list of venues.
+//
+// Purpose:
+//   - Returns venues matching the requested filter parameters.
+//   - Supports the venue filters and pagination configured by buildVenueFilters.
+//   - Includes venue type information, contact details, address, and coordinates.
+//   - Provides opening hours, ticket information, and accessibility details.
+//   - Includes content language, slug, logos, and images.
+//   - Returns the venues as a JSON array within the response.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetVenues(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-venues")
+	apiRequest := api_utils.NewRequest(gc, "get-venues")
 	ctx := gc.Request.Context()
 
 	filters, err := h.buildVenueFilters(gc, true)
@@ -100,15 +123,9 @@ func (h *ApiHandler) GetVenues(gc *gin.Context) {
 	query = strings.Replace(query, "{{conditions}}", filters.ConditionsStr, 1)
 	query = strings.Replace(query, "{{limit}}", filters.LimitClause, 1)
 
-	debugf(query)
-	data, err := json.MarshalIndent(filters, "", "  ")
-	if err == nil {
-		debugf(string(data))
-	}
-
 	rows, err := h.DbPool.Query(ctx, query, filters.Args...)
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -164,7 +181,7 @@ func (h *ApiHandler) GetVenues(gc *gin.Context) {
 		)
 
 		if err != nil {
-			debugf(err.Error())
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
 			apiRequest.InternalServerError()
 			return
 		}
@@ -173,14 +190,26 @@ func (h *ApiHandler) GetVenues(gc *gin.Context) {
 	}
 
 	if err := rows.Err(); err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
 
-	apiRequest.Success(http.StatusOK, venuesResponse{
-		Venues: venues,
-	})
+	if limit, err := GetQueryInt64(gc, "limit"); err == nil && limit != nil {
+		apiRequest.SetMeta("limit", *limit)
+	}
+
+	if offset, err := GetQueryInt64(gc, "offset"); err == nil && offset != nil {
+		apiRequest.SetMeta("offset", *offset)
+	}
+
+	apiRequest.Success(
+		http.StatusOK,
+		venuesResponse{
+			Venues:     venues,
+			VenueCount: len(venues),
+		},
+	)
 }
 
 func (h *ApiHandler) buildVenueFilters(gc *gin.Context, useLang bool) (venueFilters, error) {
@@ -199,6 +228,7 @@ func (h *ApiHandler) buildVenueFilters(gc *gin.Context, useLang bool) (venueFilt
 		"lon":           {},
 		"lat":           {},
 		"radius":        {},
+		"bbox":          {},
 		"offset":        {},
 		"limit":         {},
 	}
@@ -216,7 +246,7 @@ func (h *ApiHandler) buildVenueFilters(gc *gin.Context, useLang bool) (venueFilt
 	var errBuild error
 
 	if useLang {
-		langStr, _ := GetContextParamWithDefault(gc, "lang", "de")
+		langStr, _ := GetRequestParamWithDefault(gc, "lang", "de")
 		if !app.ContainsString(h.Config.SupportedLanguages, langStr) {
 			return filters, fmt.Errorf("unsupported language: %s", langStr)
 		}
@@ -225,18 +255,38 @@ func (h *ApiHandler) buildVenueFilters(gc *gin.Context, useLang bool) (venueFilt
 		filters.ArgIndex++
 	}
 
-	venueUuidsStr, _ := GetContextParam(gc, "venue_uuids")
-	orgUuidsStr, _ := GetContextParam(gc, "org_uuids")
-	typesStr, _ := GetContextParam(gc, "types")
-	countriesStr, _ := GetContextParam(gc, "countries")
-	citiesStr, _ := GetContextParam(gc, "cities")
-	postalCodeStr, _ := GetContextParam(gc, "postal_code")
-	nameStr, _ := GetContextParam(gc, "name")
-	// searchStr, _ := GetContextParam(gc, "search") TODO: !
-	accessibilityStr, _ := GetContextParam(gc, "accessibility")
-	lon, hasLon := GetContextParamFloat64(gc, "lon")
-	lat, hasLat := GetContextParamFloat64(gc, "lat")
-	radius, hasRadius := GetContextParamFloat64(gc, "radius")
+	venueUuidsStr, _ := GetRequestParam(gc, "venue_uuids")
+	orgUuidsStr, _ := GetRequestParam(gc, "org_uuids")
+	typesStr, _ := GetRequestParam(gc, "types")
+	countriesStr, _ := GetRequestParam(gc, "countries")
+	citiesStr, _ := GetRequestParam(gc, "cities")
+	postalCodeStr, _ := GetRequestParam(gc, "postal_code")
+	nameStr, _ := GetRequestParam(gc, "name")
+	// searchStr, _ := GetRequestParam(gc, "search") TODO: !
+	accessibilityStr, _ := GetRequestParam(gc, "accessibility")
+	lon, hasLon := GetRequestFloat64(gc, "lon")
+	lat, hasLat := GetRequestFloat64(gc, "lat")
+	radius, hasRadius := GetRequestFloat64(gc, "radius")
+
+	// Bounding box
+
+	bbox, hasBBox, err := GetRequestBBox(gc, "bbox")
+	if err != nil {
+		return filters, err
+	}
+
+	if hasBBox {
+		filters.ArgIndex, errBuild = sql_utils.BuildGeoBBoxCondition(
+			&bbox,
+			"v.point",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args,
+		)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
 
 	// Uuid filters
 
@@ -396,27 +446,25 @@ func (h *ApiHandler) buildVenueFilters(gc *gin.Context, useLang bool) (venueFilt
 
 	// Limit and Offset
 
-	offset, err := GetContextParamInt64(gc, "offset")
+	offset, err := GetQueryInt64(gc, "offset")
 	if err != nil {
 		return filters, err
 	}
 
-	limit, err := GetContextParamInt64(gc, "limit")
+	limit, err := GetQueryInt64(gc, "limit")
 	if err != nil {
 		return filters, err
 	}
 
-	if offset != nil && limit != nil {
-		filters.LimitClause,
-			filters.ArgIndex,
-			err = sql_utils.BuildLimitOffsetClause(
+	if limit != nil || offset != nil {
+		filters.LimitClause, filters.ArgIndex, err = sql_utils.BuildLimitOffsetClause(
 			limit,
 			offset,
 			filters.ArgIndex,
 			&filters.Args,
 		)
 		if err != nil {
-			return filters, errBuild
+			return filters, err
 		}
 	}
 

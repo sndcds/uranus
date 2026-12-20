@@ -8,19 +8,21 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateVenueFields(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-venue-fields")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-venue-fields")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	venueUuid := gc.Param("venueUuid")
-	if venueUuid == "" {
-		apiRequest.Required("venueUuid is required")
+	venueUuid, ok := apiRequest.RequiredParam(gc, "venueUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("venue_uuid", venueUuid)
 
 	var payload struct {
@@ -134,7 +136,7 @@ func (h *ApiHandler) AdminUpdateVenueFields(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.DatabaseError()
 		return
 	}

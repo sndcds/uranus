@@ -7,13 +7,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	"github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Creates a portal for the specified organization.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Requires UserPermAddPortal for the specified organization.
+
 func (h *ApiHandler) AdminCreatePortal(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-create-portal")
+	apiRequest := api_utils.NewRequest(gc, "admin-create-portal")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -21,7 +28,7 @@ func (h *ApiHandler) AdminCreatePortal(gc *gin.Context) {
 		OrgUuid    string `json:"org_uuid" binding:"required"`
 		PortalName string `json:"portal_name" binding:"required"`
 	}
-	payload, ok := grains_api.DecodeJSONBody[Payload](gc, apiRequest)
+	payload, ok := api_utils.DecodeJSONBody[Payload](gc, apiRequest)
 	if !ok {
 		apiRequest.PayloadError()
 		return
@@ -33,18 +40,18 @@ func (h *ApiHandler) AdminCreatePortal(gc *gin.Context) {
 		return
 	}
 
-	apiRequest.Metadata["org_uuid"] = payload.OrgUuid
-	apiRequest.Metadata["portal_name"] = portalName
+	apiRequest.SetMeta("org_uuid", payload.OrgUuid)
+	apiRequest.SetMeta("portal_name", portalName)
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		txErr := h.CheckAllOrgPermissionsTx(gc, tx, userUuid, payload.OrgUuid, app.UserPermAddPortal)
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, payload.OrgUuid, app.UserPermAddPortal)
 		if txErr != nil {
-			debugf(txErr.Error())
 			return txErr
 		}
 
-		portalUuid, err := grains_uuid.Uuidv7String()
-		apiRequest.Metadata["portal_uuid"] = portalUuid
+		portalUuid, err := uuid7_utils.Uuidv7String()
+		apiRequest.SetMeta("portal_uuid", portalUuid)
 		query := fmt.Sprintf(`
 			INSERT INTO %s.portal (uuid, org_uuid, name)
 			VALUES ($1::uuid, $2::uuid, $3)`,
@@ -60,7 +67,7 @@ func (h *ApiHandler) AdminCreatePortal(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

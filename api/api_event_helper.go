@@ -8,6 +8,8 @@ import (
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 // GetUserEventOrgPermissionsTx fetches a user's permission for the organizer of an event within a transaction.
 func (h *ApiHandler) GetUserEventOrgPermissionsTx(
 	ctx context.Context,
@@ -55,7 +57,7 @@ func (h *ApiHandler) GetUserEventOrganizerPermissions(
 
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return 0, nil
+			return 0, app.ErrNoRows
 		}
 		return 0, err
 	}

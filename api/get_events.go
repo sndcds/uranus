@@ -11,58 +11,11 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
+	"github.com/sndcds/uranus/model"
 	"github.com/sndcds/uranus/sql_utils"
 )
-
-type EventFilterRequest struct {
-	Offset       *int64 `json:"offset,omitempty"`
-	Limit        *int64 `json:"limit,omitempty"`
-	ReverseOrder bool   `json:"reverse_order,omitempty"`
-	Start        string `json:"start,omitempty"`
-	End          string `json:"end,omitempty"`
-	Time         string `json:"time,omitempty"`
-	Categories   []int  `json:"categories,omitempty"`
-
-	Search string `json:"search,omitempty"`
-	Venue  string `json:"venue,omitempty"`
-
-	SpaceTypes []string `json:"space_types,omitempty"`
-	Countries  []string `json:"countries,omitempty"`
-
-	PostalCode string `json:"postal_code,omitempty"`
-	Title      string `json:"title,omitempty"`
-	City       string `json:"city,omitempty"`
-
-	EventTypes []int    `json:"event_types,omitempty"`
-	Genres     []int    `json:"genres,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
-
-	Accessibility string `json:"accessibility,omitempty"`
-	VisitorInfos  string `json:"visitor_infos,omitempty"`
-
-	Age   string `json:"age,omitempty"`
-	Price string `json:"price,omitempty"`
-
-	Lon    *float64 `json:"lon,omitempty"`
-	Lat    *float64 `json:"lat,omitempty"`
-	Radius *float64 `json:"radius,omitempty"`
-
-	LastEventStartAt  string `json:"last_event_start_at,omitempty"`
-	LastEventDateUuid string `json:"last_event_date_uuid,omitempty"`
-
-	Lang               string `json:"lang,omitempty"`
-	PortalUuid         string `json:"portal,omitempty"`
-	PortalGeometryUuid string `json:"geometry,omitempty"`
-
-	OrgUuids   []string `json:"org_uuids,omitempty"`
-	VenueUuids []string `json:"venue_uuids,omitempty"`
-	SpaceUuids []string `json:"space_uuids,omitempty"`
-	EventUuids []string `json:"event_uuids,omitempty"`
-
-	GeolistRegion string `json:"geolist_region,omitempty"`
-}
 
 // eventType represents a type-genre mapping (example)
 type eventType struct {
@@ -127,6 +80,7 @@ type eventResponse struct {
 
 type eventsResponse struct {
 	Events                  []eventResponse `json:"events"`
+	EventCount              int             `json:"event_count"`
 	LastEventDateUuid       *string         `json:"last_event_date_uuid"`
 	LastEventStartAt        *string         `json:"last_event_start_at"`
 	PaginationReferenceDate string          `json:"pagination_reference_date"`
@@ -155,470 +109,43 @@ type eventFilters struct {
 	ArgIndex          int
 }
 
-func (h *ApiHandler) buildEventFilters(
-	request EventFilterRequest,
-	useTypeFilter bool,
-	mode EventFilterMode,
-) (eventFilters, error) {
-
-	filters := eventFilters{
-		Args:     []interface{}{},
-		ArgIndex: 1,
-	}
-
-	if request.ReverseOrder == true {
-		filters.OrderByConditions = "event_sort.pagination_sort_at DESC, edp.event_date_uuid DESC"
-	} else {
-		filters.OrderByConditions = "event_sort.pagination_sort_at ASC, edp.event_date_uuid ASC"
-	}
-
-	var conditions []string
-	var errBuild error
-
-	// Date conditions, must be the first argument!
-	dateConditionCount := 0
-	if mode != EventFilterModeWeek {
-		if app.IsValidDateStr(request.Start) {
-			filters.DateConditions += "COALESCE(edp.event_end_at, edp.event_start_at) >= $" + strconv.Itoa(filters.ArgIndex) + "::date"
-			filters.Args = append(filters.Args, request.Start)
-			filters.ArgIndex++
-			dateConditionCount++
-		} else if request.Start != "" {
-			return filters, fmt.Errorf("start has invalid format: %s (expected YYYY-MM-DD)", request.Start)
-		} else {
-			filters.DateConditions += "COALESCE(edp.event_end_at, edp.event_start_at) >= CURRENT_DATE"
-			dateConditionCount++
-		}
-	}
-
-	if len(request.Categories) > 0 {
-		filters.ArgIndex, errBuild = sql_utils.BuildColumnArrayOverlapCondition(
-			request.Categories,
-			"ep.categories",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if app.IsValidDateStr(request.End) {
-		endDate, err := time.Parse("2006-01-02", request.End)
-		if err != nil {
-			return filters, fmt.Errorf("end has invalid format: %s (expected YYYY-MM-DD)", endDate)
-		}
-		endDate = endDate.AddDate(0, 0, 1)
-		if dateConditionCount > 0 {
-			filters.DateConditions += " AND "
-		}
-		filters.DateConditions += "(" +
-			"edp.event_end_at < $" + strconv.Itoa(filters.ArgIndex) +
-			" OR edp.event_start_at < $" + strconv.Itoa(filters.ArgIndex) +
-			")"
-		filters.Args = append(filters.Args, endDate)
-		filters.ArgIndex++
-
-	} else if request.End != "" {
-		return filters, fmt.Errorf("end has invalid format: %s (expected YYYY-MM-DD)", request.End)
-	}
-
-	if request.LastEventStartAt != "" || request.LastEventDateUuid != "" {
-
-		if request.LastEventStartAt == "" || request.LastEventDateUuid == "" {
-			return filters, errors.New(
-				"last_event_start_at and last_event_date_uuid must be provided together",
-			)
-		}
-
-		if dateConditionCount > 0 {
-			filters.DateConditions += " AND "
-		}
-
-		// Only the event list query defines the calculated sort key. Other
-		// queries retain their existing filter on the original event start.
-		cursorStartColumn := "edp.event_start_at"
-		if mode == EventFilterModeList {
-			cursorStartColumn = "event_sort.pagination_sort_at"
-		}
-
-		cursorOperator := ">"
-		if request.ReverseOrder == true {
-			cursorOperator = "<"
-		}
-
-		filters.DateConditions +=
-			"(" + cursorStartColumn + ", edp.event_date_uuid) " + cursorOperator + " ($" +
-				strconv.Itoa(filters.ArgIndex) +
-				"::timestamp, $" +
-				strconv.Itoa(filters.ArgIndex+1) +
-				"::uuid)"
-
-		filters.Args = append(
-			filters.Args,
-			request.LastEventStartAt,
-			request.LastEventDateUuid,
-		)
-
-		filters.ArgIndex += 2
-	}
-
-	// debugf("dateConditions: %s", filters.DateConditions)
-
-	// Other conditions
-	filters.ArgIndex, errBuild = sql_utils.BuildTimeCondition(
-		request.Time,
-		"edp.start_time",
-		"time",
-		filters.ArgIndex,
-		&conditions,
-		&filters.Args)
-	if errBuild != nil {
-		return filters, errBuild
-	}
-
-	// Search condition
-	if request.Search != "" {
-		filters.SearchRankSelect,
-			filters.ArgIndex = buildSearchFilter(
-			request.Search,
-			filters.ArgIndex,
-			&filters.Args,
-			&conditions,
-		)
-	} else {
-		filters.SearchRankSelect = "1 AS search_rank"
-	}
-
-	filters.ArgIndex, errBuild = sql_utils.BuildSanitizedIlikeCondition(
-		request.Title,
-		"ep.title",
-		"title",
-		filters.ArgIndex,
-		&conditions,
-		&filters.Args)
-	if errBuild != nil {
-		return filters, errBuild
-	}
-
-	if len(request.Countries) > 0 {
-		countryCodesStr := strings.Join(request.Countries, ",")
-		filters.ArgIndex, errBuild = sql_utils.BuildInConditionForStringSlice(
-			countryCodesStr,
-			"COALESCE(edp.venue_country, ep.venue_country) = ANY($%d::text[])", // "column_name && $%d::text[]",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args,
-		)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if request.PostalCode != "" {
-		filters.ArgIndex, errBuild = sql_utils.BuildLikeConditions(
-			request.PostalCode,
-			"COALESCE(edp.venue_postal_code, ep.venue_postal_code)",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if request.City != "" {
-		filters.ArgIndex, errBuild = sql_utils.BuildSanitizedIlikeConditions(
-			request.City,
-			"COALESCE(edp.venue_city, ep.venue_city)",
-			"city",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if request.Venue != "" {
-		filters.ArgIndex, errBuild = sql_utils.BuildSanitizedIlikeConditions(
-			request.Venue,
-			"COALESCE(edp.venue_name, ep.venue_name)",
-			"venue",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if len(request.SpaceTypes) > 0 {
-		spaceTypesStr := strings.Join(request.SpaceTypes, ",")
-		filters.ArgIndex, errBuild = sql_utils.BuildInConditionForStringSlice(
-			spaceTypesStr,
-			"COALESCE(edp.space_type, ep.space_type) = ANY($%d::text[])",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args,
-		)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if request.Lon != nil && request.Lat != nil {
-		filters.ArgIndex, errBuild = sql_utils.BuildGeoRadiusCondition(
-			request.Lon,
-			request.Lat,
-			request.Radius,
-			"COALESCE(edp.venue_point, ep.venue_point)",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	filters.ArgIndex, errBuild = sql_utils.BuildContainedInColumnIntRangeCondition(
-		request.Age,
-		"ep.min_age",
-		"ep.max_age",
-		filters.ArgIndex,
-		&conditions,
-		&filters.Args)
-	if errBuild != nil {
-		return filters, errBuild
-	}
-
-	filters.ArgIndex, errBuild = sql_utils.BuildPriceCondition(
-		request.Price,
-		"ep.price_type",
-		"ep.currency",
-		"ep.min_price",
-		"ep.max_price",
-		"price",
-		filters.ArgIndex,
-		&conditions,
-		&filters.Args)
-	if errBuild != nil {
-		return filters, errBuild
-	}
-
-	filters.ArgIndex, errBuild = sql_utils.BuildBitmaskCondition(
-		request.Accessibility,
-		"edp.space_accessibility_flags",
-		"accessibility",
-		filters.ArgIndex,
-		&conditions,
-		&filters.Args)
-	if errBuild != nil {
-		return filters, errBuild
-	}
-
-	filters.ArgIndex, errBuild = sql_utils.BuildBitmaskCondition(
-		request.VisitorInfos,
-		"ep.visitor_info_flags",
-		"visitor_infos",
-		filters.ArgIndex,
-		&conditions,
-		&filters.Args)
-	if errBuild != nil {
-		return filters, errBuild
-	}
-
-	if len(request.EventTypes) > 0 {
-		filters.ArgIndex, errBuild = sql_utils.BuildJSONArrayIntCondition(
-			"or",
-			request.EventTypes,
-			"types",
-			0, // index 0 = type_id
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args,
-		)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if len(request.Genres) > 0 {
-		filters.ArgIndex, errBuild = sql_utils.BuildJSONArrayIntCondition(
-			"or",
-			request.Genres,
-			"types",
-			1, // index 1 = genre_id
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args,
-		)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if len(request.Tags) > 0 {
-		tagsStr := strings.Join(request.Tags, ",")
-		filters.ArgIndex, errBuild = sql_utils.BuildInConditionForStringSlice(
-			tagsStr,
-			"tags && $%d::text[]", // Array overlap operator
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args,
-		)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if len(request.OrgUuids) > 0 {
-		filters.ArgIndex, errBuild = sql_utils.BuildColumnInUuidCondition(
-			request.OrgUuids,
-			"ep.org_uuid",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if len(request.VenueUuids) > 0 {
-		filters.ArgIndex, errBuild = sql_utils.BuildColumnInUuidCondition(
-			request.VenueUuids,
-			"COALESCE(edp.venue_uuid, ep.venue_uuid)",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if len(request.SpaceUuids) > 0 {
-		filters.ArgIndex, errBuild = sql_utils.BuildColumnInUuidCondition(
-			request.SpaceUuids,
-			"COALESCE(edp.space_uuid, ep.space_uuid)",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	if len(request.EventUuids) > 0 {
-		filters.ArgIndex, errBuild = sql_utils.BuildColumnInUuidCondition(
-			request.EventUuids,
-			"edp.event_uuid",
-			filters.ArgIndex,
-			&conditions,
-			&filters.Args)
-		if errBuild != nil {
-			return filters, errBuild
-		}
-	}
-
-	// Join all conditions
-	if len(conditions) > 0 {
-		filters.ConditionsStr = " AND " + strings.Join(conditions, " AND ")
-	}
-
-	// Build limit/offset clause
-	filters.LimitClause,
-		filters.ArgIndex,
-		errBuild =
-		sql_utils.BuildLimitOffsetClause(
-			request.Limit,
-			request.Offset,
-			filters.ArgIndex,
-			&filters.Args)
-	if errBuild != nil {
-		return filters, errBuild
-	}
-
-	// Geolist, uses the filters.PortalJoin/filters.PortalConditions
-	if request.GeolistRegion != "" {
-		parts := strings.Split(request.GeolistRegion, ",")
-		if len(parts) != 3 {
-			return filters, errors.New("geolist_region must contain 3 parts")
-		}
-
-		countrySlug := parts[0]
-		stateSlug := parts[1]
-		regionSlug := parts[2]
-
-		pattern := `
-			JOIN %s.geolist_country glc ON glc.slug = $%d
-			JOIN %s.geolist_state gls ON gls.country_code = glc.code AND gls.slug = $%d
-			JOIN %s.geolist_region glr ON glr.country_code = glc.code AND glr.state_code = gls.code AND glr.slug = $%d
-		`
-		filters.Args = append(filters.Args, countrySlug, stateSlug, regionSlug)
-		filters.PortalJoin = fmt.Sprintf(
-			pattern,
-			h.DbSchema, filters.ArgIndex,
-			h.DbSchema, filters.ArgIndex+1,
-			h.DbSchema, filters.ArgIndex+2)
-		filters.ArgIndex += 3
-
-		filters.PortalConditions = "AND ST_Covers(glr.geometry, COALESCE(edp.venue_point, ep.venue_point))"
-	}
-
-	// Portal
-	if request.PortalUuid != "" {
-		if request.GeolistRegion != "" {
-			return filters, errors.New("portal and geolist_region filters cannot be used together")
-		}
-
-		// Portal UUID
-		filters.Args = append(filters.Args, request.PortalUuid)
-		portalArgIndex := filters.ArgIndex
-		filters.ArgIndex++
-
-		filters.PortalJoin = fmt.Sprintf(`
-			JOIN %s.portal2 p
-				ON p.uuid = $%d::uuid
-		`, h.DbSchema, portalArgIndex)
-
-		// Optional geometry UUID
-		if request.PortalGeometryUuid != "" {
-			filters.Args = append(filters.Args, request.PortalGeometryUuid)
-			geometryArgIndex := filters.ArgIndex
-			filters.ArgIndex++
-
-			filters.PortalJoin += fmt.Sprintf(`
-	            LEFT JOIN %s.portal_geometry pg
-    	            ON pg.uuid = $%d::uuid
-				`, h.DbSchema, geometryArgIndex)
-		} else {
-			filters.PortalJoin += fmt.Sprintf(`
-	            LEFT JOIN %s.portal_geometry pg
-					ON pg.portal_uuid = p.uuid
-						AND pg.parent_uuid IS NULL
-        		`, h.DbSchema)
-		}
-
-		filters.PortalConditions = app.UranusInstance.SqlPortalCondition
-	}
-
-	return filters, nil
+type summaryEntry struct {
+	Id    int `json:"id"`
+	Count int `json:"count"`
 }
 
+// GetEvents returns a filtered and paginated list of events.
+//
+// Purpose:
+//   - Returns events matching the requested filter parameters.
+//   - Supports search, date, category, location, and portal filters.
+//   - Includes event, organization, venue, space, and visitor information.
+//   - Provides pagination reference values for retrieving subsequent results.
+//   - Generates date slugs and image paths for the returned events.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetEvents(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-events")
+	apiRequest := api_utils.NewRequest(gc, "get-events")
 	ctx := gc.Request.Context()
 
-	request, err := getEventFilterRequest(gc, []string{})
+	params, err := getEventFilterParams(gc, []string{})
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
 	}
 
+	if params.Limit != nil {
+		apiRequest.SetMeta("limit", *params.Limit)
+	}
+
+	if params.Offset != nil {
+		apiRequest.SetMeta("offset", *params.Offset)
+	}
+
 	filters := eventFilters{}
 
-	filters, err = h.buildEventFilters(request, true, EventFilterModeList)
+	filters, err = h.buildEventFilters(params, true, EventFilterModeList)
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
@@ -633,10 +160,12 @@ func (h *ApiHandler) GetEvents(gc *gin.Context) {
 	query = strings.Replace(query, "{{portal_conditions}}", filters.PortalConditions, 1)
 	query = strings.Replace(query, "{{order_by_conditions}}", filters.OrderByConditions, 1)
 
-	debugf("query: %s", query)
-	for i, a := range filters.Args {
-		fmt.Printf("args[%d] = %#v\n", i, a)
-	}
+	/*
+		debugf("query: %s", query)
+		for i, a := range filters.Args {
+			fmt.Printf("args[%d] = %#v\n", i, a)
+		}
+	*/
 
 	rows, err := h.DbPool.Query(ctx, query, filters.Args...)
 	if err != nil {
@@ -751,7 +280,7 @@ func (h *ApiHandler) GetEvents(gc *gin.Context) {
 			Events:                  events,
 			LastEventDateUuid:       nil,
 			LastEventStartAt:        nil,
-			PaginationReferenceDate: request.Start,
+			PaginationReferenceDate: params.Start,
 		}
 
 		apiRequest.Success(http.StatusOK, response)
@@ -765,19 +294,32 @@ func (h *ApiHandler) GetEvents(gc *gin.Context) {
 
 	response := eventsResponse{
 		Events:                  events,
+		EventCount:              len(events),
 		LastEventDateUuid:       &lastEventDateUuid,
 		LastEventStartAt:        &lastEventStartAt,
-		PaginationReferenceDate: request.Start,
+		PaginationReferenceDate: params.Start,
 	}
 
 	apiRequest.Success(http.StatusOK, response)
 }
 
+// GetEventsWeek returns a filtered list of events grouped by calendar day for
+// a given week.
+//
+// Purpose:
+//   - Returns events for the seven-day period starting at the requested date.
+//   - Applies the configured event and portal filters.
+//   - Groups events by day and includes the number of additional events per day.
+//   - Returns the week start and end dates.
+//   - Guarantees a stable seven-day response for calendar views.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetEventsWeek(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-events-week")
+	apiRequest := api_utils.NewRequest(gc, "get-events-week")
 	ctx := gc.Request.Context()
 
-	request, err := getEventFilterRequest(gc, []string{})
+	params, err := getEventFilterParams(gc, []string{})
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
@@ -785,25 +327,23 @@ func (h *ApiHandler) GetEventsWeek(gc *gin.Context) {
 
 	filters := eventFilters{}
 
-	filters, err = h.buildEventFilters(request, true, EventFilterModeWeek)
+	filters, err = h.buildEventFilters(params, true, EventFilterModeWeek)
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
 	}
 
-	weekStart := request.Start
+	weekStart := params.Start
 	if weekStart == "" {
 		apiRequest.Error(http.StatusBadRequest, "start is required")
 		return
 	}
-	apiRequest.SetMeta("week_start", weekStart)
 
 	weekEnd, err := computeWeekEnd(weekStart)
 	if err != nil {
 		apiRequest.InternalServerError()
 		return
 	}
-	apiRequest.SetMeta("week_end", weekEnd)
 
 	query := app.UranusInstance.SqlGetEventsProjectedWeek
 
@@ -878,18 +418,32 @@ func (h *ApiHandler) GetEventsWeek(gc *gin.Context) {
 
 	// Guarantee stable 7-day output (important for UI calendars)
 	response := struct {
-		Days []calendarDayResponse `json:"days"`
+		Days      []calendarDayResponse `json:"days"`
+		WeekStart string                `json:"week_start"`
+		WeekEnd   string                `json:"week_end"`
 	}{
-		Days: days,
+		Days:      days,
+		WeekStart: weekStart,
+		WeekEnd:   weekEnd,
 	}
 
 	apiRequest.Success(http.StatusOK, response)
 }
 
+// GetEventTypeSummary returns aggregated event counts by type and genre.
+//
+// Purpose:
+//   - Returns the number of events grouped by event type.
+//   - Returns the number of events grouped by event genre.
+//   - Provides the total number of matching event dates.
+//   - Applies the requested event filters and portal conditions.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetEventTypeSummary(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-events-type-summary")
+	apiRequest := api_utils.NewRequest(gc, "get-events-type-summary")
 
-	request, err := getEventFilterRequest(gc, []string{
+	params, err := getEventFilterParams(gc, []string{
 		"limit",
 		"offset",
 	})
@@ -900,7 +454,7 @@ func (h *ApiHandler) GetEventTypeSummary(gc *gin.Context) {
 
 	filters := eventFilters{}
 
-	filters, err = h.buildEventFilters(request, true, EventFilterModeStandard)
+	filters, err = h.buildEventFilters(params, true, EventFilterModeStandard)
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
@@ -943,20 +497,33 @@ func (h *ApiHandler) GetEventTypeSummary(gc *gin.Context) {
 		return
 	}
 
-	apiRequest.Success(http.StatusOK, gin.H{
-		"total_event_count": totalCount,
-		"type_summary":      typeSummary,
-		"genre_summary":     genreSummary,
-	})
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{
+			"total_event_count": totalCount,
+			"type_summary":      typeSummary,
+			"genre_summary":     genreSummary,
+		},
+	)
 }
 
+// GetEventVenueSummary returns an aggregated event date count for each venue.
+//
+// Purpose:
+//   - Returns venues matching the requested event filters.
+//   - Groups event dates by venue.
+//   - Includes each venue's UUID, name, and event date count.
+//   - Sorts the results alphabetically by venue name.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetEventVenueSummary(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-events-venue-summary")
+	apiRequest := api_utils.NewRequest(gc, "get-events-venue-summary")
 
-	request, err := getEventFilterRequest(gc, []string{
-		"limit",
-		"offset",
-	})
+	ignoreList := []string{"limit", "offset"}
+
+	params, err := getEventFilterParams(gc, ignoreList)
+
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
@@ -964,21 +531,14 @@ func (h *ApiHandler) GetEventVenueSummary(gc *gin.Context) {
 
 	filters := eventFilters{}
 
-	filters, err = h.buildEventFilters(request, true, EventFilterModeVenueSummary)
+	filters, err = h.buildEventFilters(params, true, EventFilterModeVenueSummary)
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
 	}
 
-	conds := []string{"ep.release_status IN ('released', 'cancelled', 'deferred', 'rescheduled'"}
-
-	if filters.DateConditions != "" {
-		conds = append(conds, filters.DateConditions)
-	}
-
-	if filters.ConditionsStr != "" {
-		conds = append(conds, filters.ConditionsStr)
-	}
+	debugf("filters.DateConditions: %s", filters.DateConditions)
+	debugf("filters.ConditionsStr: %s", filters.ConditionsStr)
 
 	query := fmt.Sprintf(`
 		SELECT jsonb_agg(
@@ -996,21 +556,37 @@ func (h *ApiHandler) GetEventVenueSummary(gc *gin.Context) {
 				COUNT(edp.event_date_uuid) AS date_count
 			FROM %s.event_date_projection edp
 			JOIN %s.event_projection ep
-			  ON ep.event_uuid = edp.event_uuid
-			WHERE %s
-			GROUP BY COALESCE(edp.venue_uuid, ep.venue_uuid),
-					 COALESCE(edp.venue_name, ep.venue_name)
+				ON ep.event_uuid = edp.event_uuid
+			WHERE ep.release_status IN ('released', 'cancelled', 'deferred', 'rescheduled')
+				AND {{date_conditions}}
+				{{conditions}}
+			GROUP BY
+			    COALESCE(edp.venue_uuid, ep.venue_uuid),
+				COALESCE(edp.venue_name, ep.venue_name)
 		) AS venue_counts`,
-		h.DbSchema, h.DbSchema, strings.Join(conds, " AND "))
+		h.DbSchema, h.DbSchema)
+
+	query = strings.ReplaceAll(query, "{{date_conditions}}", filters.DateConditions)
+	query = strings.ReplaceAll(query, "{{conditions}}", filters.ConditionsStr)
+
+	debugf(query)
 
 	var jsonResult []byte
-	err = h.DbPool.QueryRow(gc.Request.Context(), query, filters.Args...).Scan(&jsonResult)
+
+	err = h.DbPool.QueryRow(
+		gc.Request.Context(),
+		query,
+		filters.Args...).Scan(
+		&jsonResult)
+
 	if err != nil {
+		debugf(err.Error())
 		apiRequest.Error(http.StatusInternalServerError, err.Error())
 		return
 	}
 
 	var venues interface{}
+
 	if err := json.Unmarshal(jsonResult, &venues); err != nil {
 		apiRequest.Error(http.StatusInternalServerError, err.Error())
 		return
@@ -1019,11 +595,22 @@ func (h *ApiHandler) GetEventVenueSummary(gc *gin.Context) {
 	apiRequest.Success(http.StatusOK, gin.H{"venue-summary": venues})
 }
 
+// GetEventsGeoJSON returns matching event venues as a GeoJSON FeatureCollection.
+//
+// Purpose:
+//   - Returns venues matching the requested event filters.
+//   - Represents each venue with valid coordinates as a GeoJSON Point feature.
+//   - Includes venue UUID, name, city, country, and event count in feature properties.
+//   - Provides venue and event counts as response metadata.
+//   - Skips venues without valid coordinates.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetEventsGeoJSON(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-events-geojson")
+	apiRequest := api_utils.NewRequest(gc, "get-events-geojson")
 	ctx := gc.Request.Context()
 
-	request, err := getEventFilterRequest(gc, []string{})
+	params, err := getEventFilterParams(gc, []string{})
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
@@ -1031,7 +618,7 @@ func (h *ApiHandler) GetEventsGeoJSON(gc *gin.Context) {
 
 	filters := eventFilters{}
 
-	filters, err = h.buildEventFilters(request, true, EventFilterModeGeoJSON)
+	filters, err = h.buildEventFilters(params, true, EventFilterModeGeoJSON)
 	if err != nil {
 		apiRequest.Error(http.StatusBadRequest, "")
 		return
@@ -1044,12 +631,14 @@ func (h *ApiHandler) GetEventsGeoJSON(gc *gin.Context) {
 	query = strings.Replace(query, "{{portal_join}}", filters.PortalJoin, 1)
 	query = strings.Replace(query, "{{portal_conditions}}", filters.PortalConditions, 1)
 
-	debugf(query)
-	// debugf("ARGS (%d):\n", len(filters.Args))
+	/*
+		debugf(query)
+		debugf("ARGS (%d):\n", len(filters.Args))
 
-	for i, arg := range filters.Args {
-		fmt.Printf("  $%d = %#v (type %T)\n", i+1, arg, arg)
-	}
+		for i, arg := range filters.Args {
+			fmt.Printf("  $%d = %#v (type %T)\n", i+1, arg, arg)
+		}
+	*/
 
 	rows, err := h.DbPool.Query(ctx, query, filters.Args...)
 	if err != nil {
@@ -1136,7 +725,7 @@ func (h *ApiHandler) GetEventsGeoJSON(gc *gin.Context) {
 	}
 
 	if len(features) == 0 {
-		apiRequest.NoContent("no venues found")
+		apiRequest.SuccessNoData(http.StatusOK, "no events found")
 		return
 	}
 
@@ -1176,11 +765,6 @@ func computeWeekEnd(weekStartStr string) (string, error) {
 	}
 	weekEnd := weekStart.AddDate(0, 0, 6)
 	return weekEnd.Format(dateLayout), nil
-}
-
-type summaryEntry struct {
-	Id    int `json:"id"`
-	Count int `json:"count"`
 }
 
 func (h *ApiHandler) loadSummary(
@@ -1278,10 +862,10 @@ func buildSearchFilter(
 	return fmt.Sprintf("%s AS search_rank", rankExpression), argIndex
 }
 
-func getEventFilterRequest(
+func getEventFilterParams(
 	gc *gin.Context,
 	ignoreList []string,
-) (EventFilterRequest, error) {
+) (model.EventFilterParams, error) {
 
 	// Convert ignoreList to a set
 	ignoredSet := make(map[string]struct{}, len(ignoreList))
@@ -1290,27 +874,25 @@ func getEventFilterRequest(
 	}
 
 	if gc.Request.Method == http.MethodPost {
-		return getEventFilterRequestFromJSON(gc, ignoredSet)
+		return getEventFilterParamsFromJSON(gc, ignoredSet)
 	}
 
-	return getEventFilterRequestFromQuery(gc, ignoredSet)
+	return getEventFilterParamsFromQuery(gc, ignoredSet)
 }
 
-func getEventFilterRequestFromJSON(
+func getEventFilterParamsFromJSON(
 	gc *gin.Context,
 	ignoreSet map[string]struct{},
-) (EventFilterRequest, error) {
+) (model.EventFilterParams, error) {
 
-	var request EventFilterRequest
+	var params model.EventFilterParams
 
 	var raw map[string]json.RawMessage
 
-	if err := gc.ShouldBindJSON(&raw); err != nil {
-		return request, err
+	err := gc.ShouldBindJSON(&raw)
+	if err != nil {
+		return params, err
 	}
-
-	fmt.Printf("Raw geometry: %s\n", raw["geometry"])
-	fmt.Printf("Ignore set: %#v\n", ignoreSet)
 
 	for key := range ignoreSet {
 		delete(raw, key)
@@ -1318,30 +900,25 @@ func getEventFilterRequestFromJSON(
 
 	data, err := json.Marshal(raw)
 	if err != nil {
-		return request, err
+		return params, err
 	}
 
-	if err := json.Unmarshal(data, &request); err != nil {
-		return request, err
+	err = json.Unmarshal(data, &params)
+	if err != nil {
+		return params, err
 	}
 
-	fmt.Printf(
-		"Parsed request: PortalUuid=%q, PortalGeometryUuid=%q\n",
-		request.PortalUuid,
-		request.PortalGeometryUuid,
-	)
-
-	if request.Start == "" {
-		request.Start = time.Now().Format("2006-01-02")
+	if params.Start == "" {
+		params.Start = time.Now().Format("2006-01-02")
 	}
 
-	return request, nil
+	return params, nil
 }
 
-func getEventFilterRequestFromQuery(
+func getEventFilterParamsFromQuery(
 	gc *gin.Context,
 	ignoreSet map[string]struct{},
-) (EventFilterRequest, error) {
+) (model.EventFilterParams, error) {
 
 	allowed := map[string]struct{}{
 		"offset":               {},
@@ -1367,6 +944,7 @@ func getEventFilterRequestFromQuery(
 		"lon":                  {},
 		"lat":                  {},
 		"radius":               {},
+		"bbox":                 {},
 		"last_event_start_at":  {},
 		"last_event_date_uuid": {},
 		"lang":                 {},
@@ -1381,113 +959,116 @@ func getEventFilterRequestFromQuery(
 		"request_mode":         {},
 	}
 
-	if err := validateAllowedQueryParams(gc, allowed); err != nil {
-		return EventFilterRequest{}, err
+	err := validateAllowedQueryParams(gc, allowed)
+	if err != nil {
+		return model.EventFilterParams{}, err
 	}
 
-	var request EventFilterRequest
+	var params model.EventFilterParams
 
-	_, request.ReverseOrder = gc.GetQuery("reverse_order")
+	_, params.ReverseOrder = gc.GetQuery("reverse_order")
 
-	request.Start, _ = GetContextParam(gc, "start")
-	if request.Start == "" {
-		request.Start = time.Now().Format("2006-01-02")
+	params.Start, _ = GetRequestParam(gc, "start")
+	if params.Start == "" {
+		params.Start = time.Now().Format("2006-01-02")
 	}
-	request.End, _ = GetContextParam(gc, "end")
+	params.End, _ = GetRequestParam(gc, "end")
 
-	request.Time, _ = GetContextParam(gc, "time")
-	request.Search, _ = GetContextParam(gc, "search")
-	request.Venue, _ = GetContextParam(gc, "venue")
-	request.PostalCode, _ = GetContextParam(gc, "postal_code")
-	request.Title, _ = GetContextParam(gc, "title")
-	request.City, _ = GetContextParam(gc, "city")
+	params.Time, _ = GetRequestParam(gc, "time")
+	params.Search, _ = GetRequestParam(gc, "search")
+	params.Venue, _ = GetRequestParam(gc, "venue")
+	params.PostalCode, _ = GetRequestParam(gc, "postal_code")
+	params.Title, _ = GetRequestParam(gc, "title")
+	params.City, _ = GetRequestParam(gc, "city")
 
-	request.Accessibility, _ = GetContextParam(gc, "accessibility")
-	request.VisitorInfos, _ = GetContextParam(gc, "visitor_infos")
-	request.Age, _ = GetContextParam(gc, "age")
-	request.Price, _ = GetContextParam(gc, "price")
+	params.Accessibility, _ = GetRequestParam(gc, "accessibility")
+	params.VisitorInfos, _ = GetRequestParam(gc, "visitor_infos")
+	params.Age, _ = GetRequestParam(gc, "age")
+	params.Price, _ = GetRequestParam(gc, "price")
 
-	request.LastEventStartAt, _ =
-		GetContextParam(gc, "last_event_start_at")
+	params.LastEventStartAt, _ = GetRequestParam(gc, "last_event_start_at")
 
-	request.LastEventDateUuid, _ =
-		GetContextParam(gc, "last_event_date_uuid")
+	params.LastEventDateUuid, _ = GetRequestParam(gc, "last_event_date_uuid")
 
-	request.Lang, _ = GetContextParam(gc, "lang")
-	request.PortalUuid, _ = GetContextParam(gc, "portal")
-	request.PortalGeometryUuid, _ = GetContextParam(gc, "geometry")
+	params.Lang, _ = GetRequestParam(gc, "lang")
+	params.PortalUuid, _ = GetRequestParam(gc, "portal")
+	params.PortalGeometryUuid, _ = GetRequestParam(gc, "geometry")
 
-	request.GeolistRegion, _ =
-		GetContextParam(gc, "geolist_region")
+	params.GeolistRegion, _ = GetRequestParam(gc, "geolist_region")
 
-	categories, _ := GetContextParam(gc, "categories")
+	categories, _ := GetRequestParam(gc, "categories")
 	if categories != "" {
 		var err error
-		request.Categories, err = app.ParseIntSliceCsv(categories)
+		params.Categories, err = app.ParseIntSliceCsv(categories)
 		if err != nil {
-			return request, fmt.Errorf("invalid categories: %w", err)
+			return params, fmt.Errorf("invalid categories: %w", err)
 		}
 	}
 
-	request.SpaceTypes, _ = getStringSliceParam(gc, "space_types")
-	request.Countries, _ = getStringSliceParam(gc, "countries")
-	request.Tags, _ = getStringSliceParam(gc, "tags")
+	params.SpaceTypes, _ = getStringSliceParam(gc, "space_types")
+	params.Countries, _ = getStringSliceParam(gc, "countries")
+	params.Tags, _ = getStringSliceParam(gc, "tags")
 
-	request.OrgUuids, _ = getStringSliceParam(gc, "org_uuids")
-	request.VenueUuids, _ = getStringSliceParam(gc, "venue_uuids")
-	request.SpaceUuids, _ = getStringSliceParam(gc, "space_uuids")
-	request.EventUuids, _ = getStringSliceParam(gc, "event_uuids")
+	params.OrgUuids, _ = getStringSliceParam(gc, "org_uuids")
+	params.VenueUuids, _ = getStringSliceParam(gc, "venue_uuids")
+	params.SpaceUuids, _ = getStringSliceParam(gc, "space_uuids")
+	params.EventUuids, _ = getStringSliceParam(gc, "event_uuids")
 
 	// Numeric values
-	if value, exists := GetContextParam(gc, "lon"); exists && value != "" {
+	if value, exists := GetRequestParam(gc, "lon"); exists && value != "" {
 		v, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			return request, fmt.Errorf("lon has invalid format: %s", value)
+			return params, fmt.Errorf("lon has invalid format: %s", value)
 		}
-		request.Lon = &v
+		params.Lon = &v
 	}
 
-	if value, exists := GetContextParam(gc, "lat"); exists && value != "" {
+	if value, exists := GetRequestParam(gc, "lat"); exists && value != "" {
 		v, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			return request, fmt.Errorf("lat has invalid format: %s", value)
+			return params, fmt.Errorf("lat has invalid format: %s", value)
 		}
-		request.Lat = &v
+		params.Lat = &v
 	}
 
-	if value, exists := GetContextParam(gc, "radius"); exists && value != "" {
+	if value, exists := GetRequestParam(gc, "radius"); exists && value != "" {
 		v, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			return request, fmt.Errorf("radius has invalid format: %s (expected float)", value)
+			return params, fmt.Errorf("radius has invalid format: %s (expected float)", value)
 		}
-		request.Radius = &v
+		params.Radius = &v
 	}
 
-	var err error
-	request.Offset, err = GetContextParamInt64(gc, "offset")
+	if value, exists := GetRequestParam(gc, "bbox"); exists && value != "" {
+		bbox, err := model.ParseBBox(value)
+		if err != nil {
+			return params, err
+		}
+		params.BBox = bbox
+	}
+
+	params.Offset, err = GetQueryInt64(gc, "offset")
 	if err != nil {
-		return request, err
+		return params, err
 	}
 
 	if !isIgnored(ignoreSet, "limit") {
-		request.Limit, err = GetContextParamInt64(gc, "limit")
+		params.Limit, err = GetQueryInt64(gc, "limit")
 		if err != nil {
-			return request, err
+			return params, err
 		}
 	}
 
 	// event_types / genres are special because only one is allowed
-	request.EventTypes, _ = getIntSliceParam(gc, "event_types")
-	request.Genres, _ = getIntSliceParam(gc, "genres")
+	params.EventTypes, _ = getIntSliceParam(gc, "event_types")
+	params.Genres, _ = getIntSliceParam(gc, "genres")
 
-	if len(request.EventTypes) > 0 && len(request.Genres) > 0 {
-		return request,
+	if len(params.EventTypes) > 0 && len(params.Genres) > 0 {
+		return params,
 			fmt.Errorf("only one of 'event_types' or 'genres' may be specified")
 	}
 
-	fmt.Printf("Request %+v\n", request)
-
-	return request, nil
+	return params, nil
 }
 
 func getStringSliceParam(
@@ -1495,7 +1076,7 @@ func getStringSliceParam(
 	name string,
 ) ([]string, error) {
 
-	value, exists := GetContextParam(gc, name)
+	value, exists := GetRequestParam(gc, name)
 	if !exists || value == "" {
 		return nil, nil
 	}
@@ -1514,7 +1095,7 @@ func getIntSliceParam(
 	name string,
 ) ([]int, error) {
 
-	value, exists := GetContextParam(gc, name)
+	value, exists := GetRequestParam(gc, name)
 	if !exists || value == "" {
 		return nil, nil
 	}
@@ -1546,4 +1127,468 @@ func isIgnored(
 ) bool {
 	_, ok := ignoreSet[name]
 	return ok
+}
+
+func (h *ApiHandler) buildEventFilters(
+	params model.EventFilterParams,
+	useTypeFilter bool,
+	mode EventFilterMode,
+) (eventFilters, error) {
+
+	filters := eventFilters{
+		Args:     []interface{}{},
+		ArgIndex: 1,
+	}
+
+	if params.ReverseOrder == true {
+		filters.OrderByConditions = "event_sort.pagination_sort_at DESC, edp.event_date_uuid DESC"
+	} else {
+		filters.OrderByConditions = "event_sort.pagination_sort_at ASC, edp.event_date_uuid ASC"
+	}
+
+	var conditions []string
+	var errBuild error
+
+	// Date conditions, must be the first argument!
+	dateConditionCount := 0
+	if mode != EventFilterModeWeek {
+		if app.IsValidDateStr(params.Start) {
+			filters.DateConditions += "COALESCE(edp.event_end_at, edp.event_start_at) >= $" + strconv.Itoa(filters.ArgIndex) + "::date"
+			filters.Args = append(filters.Args, params.Start)
+			filters.ArgIndex++
+			dateConditionCount++
+		} else if params.Start != "" {
+			return filters, fmt.Errorf("start has invalid format: %s (expected YYYY-MM-DD)", params.Start)
+		} else {
+			filters.DateConditions += "COALESCE(edp.event_end_at, edp.event_start_at) >= CURRENT_DATE"
+			dateConditionCount++
+		}
+	}
+
+	if len(params.Categories) > 0 {
+		filters.ArgIndex, errBuild = sql_utils.BuildColumnArrayOverlapCondition(
+			params.Categories,
+			"ep.categories",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if app.IsValidDateStr(params.End) {
+		endDate, err := time.Parse("2006-01-02", params.End)
+		if err != nil {
+			return filters, fmt.Errorf("end has invalid format: %s (expected YYYY-MM-DD)", endDate)
+		}
+		endDate = endDate.AddDate(0, 0, 1)
+		if dateConditionCount > 0 {
+			filters.DateConditions += " AND "
+		}
+		filters.DateConditions += "(" +
+			"edp.event_end_at < $" + strconv.Itoa(filters.ArgIndex) +
+			" OR edp.event_start_at < $" + strconv.Itoa(filters.ArgIndex) +
+			")"
+		filters.Args = append(filters.Args, endDate)
+		filters.ArgIndex++
+
+	} else if params.End != "" {
+		return filters, fmt.Errorf("end has invalid format: %s (expected YYYY-MM-DD)", params.End)
+	}
+
+	if params.LastEventStartAt != "" || params.LastEventDateUuid != "" {
+
+		if params.LastEventStartAt == "" || params.LastEventDateUuid == "" {
+			return filters, errors.New(
+				"last_event_start_at and last_event_date_uuid must be provided together",
+			)
+		}
+
+		if dateConditionCount > 0 {
+			filters.DateConditions += " AND "
+		}
+
+		// Only the event list query defines the calculated sort key. Other
+		// queries retain their existing filter on the original event start.
+		cursorStartColumn := "edp.event_start_at"
+		if mode == EventFilterModeList {
+			cursorStartColumn = "event_sort.pagination_sort_at"
+		}
+
+		cursorOperator := ">"
+		if params.ReverseOrder == true {
+			cursorOperator = "<"
+		}
+
+		filters.DateConditions +=
+			"(" + cursorStartColumn + ", edp.event_date_uuid) " + cursorOperator + " ($" +
+				strconv.Itoa(filters.ArgIndex) +
+				"::timestamp, $" +
+				strconv.Itoa(filters.ArgIndex+1) +
+				"::uuid)"
+
+		filters.Args = append(
+			filters.Args,
+			params.LastEventStartAt,
+			params.LastEventDateUuid,
+		)
+
+		filters.ArgIndex += 2
+	}
+
+	// debugf("dateConditions: %s", filters.DateConditions)
+
+	// Other conditions
+	filters.ArgIndex, errBuild = sql_utils.BuildTimeCondition(
+		params.Time,
+		"edp.start_time",
+		"time",
+		filters.ArgIndex,
+		&conditions,
+		&filters.Args)
+	if errBuild != nil {
+		return filters, errBuild
+	}
+
+	// Search condition
+	if params.Search != "" {
+		filters.SearchRankSelect,
+			filters.ArgIndex = buildSearchFilter(
+			params.Search,
+			filters.ArgIndex,
+			&filters.Args,
+			&conditions,
+		)
+	} else {
+		filters.SearchRankSelect = "1 AS search_rank"
+	}
+
+	filters.ArgIndex, errBuild = sql_utils.BuildSanitizedIlikeCondition(
+		params.Title,
+		"ep.title",
+		"title",
+		filters.ArgIndex,
+		&conditions,
+		&filters.Args)
+	if errBuild != nil {
+		return filters, errBuild
+	}
+
+	if len(params.Countries) > 0 {
+		countryCodesStr := strings.Join(params.Countries, ",")
+		filters.ArgIndex, errBuild = sql_utils.BuildInConditionForStringSlice(
+			countryCodesStr,
+			"COALESCE(edp.venue_country, ep.venue_country) = ANY($%d::text[])", // "column_name && $%d::text[]",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args,
+		)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if params.PostalCode != "" {
+		filters.ArgIndex, errBuild = sql_utils.BuildLikeConditions(
+			params.PostalCode,
+			"COALESCE(edp.venue_postal_code, ep.venue_postal_code)",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if params.City != "" {
+		filters.ArgIndex, errBuild = sql_utils.BuildSanitizedIlikeConditions(
+			params.City,
+			"COALESCE(edp.venue_city, ep.venue_city)",
+			"city",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if params.Venue != "" {
+		filters.ArgIndex, errBuild = sql_utils.BuildSanitizedIlikeConditions(
+			params.Venue,
+			"COALESCE(edp.venue_name, ep.venue_name)",
+			"venue",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if len(params.SpaceTypes) > 0 {
+		spaceTypesStr := strings.Join(params.SpaceTypes, ",")
+		filters.ArgIndex, errBuild = sql_utils.BuildInConditionForStringSlice(
+			spaceTypesStr,
+			"COALESCE(edp.space_type, ep.space_type) = ANY($%d::text[])",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args,
+		)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if params.Lon != nil && params.Lat != nil {
+		filters.ArgIndex, errBuild = sql_utils.BuildGeoRadiusCondition(
+			params.Lon,
+			params.Lat,
+			params.Radius,
+			"COALESCE(edp.venue_point, ep.venue_point)",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if params.BBox != nil {
+		filters.ArgIndex, errBuild = sql_utils.BuildGeoBBoxCondition(
+			params.BBox,
+			"COALESCE(edp.venue_point, ep.venue_point)",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args,
+		)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	filters.ArgIndex, errBuild = sql_utils.BuildContainedInColumnIntRangeCondition(
+		params.Age,
+		"ep.min_age",
+		"ep.max_age",
+		filters.ArgIndex,
+		&conditions,
+		&filters.Args)
+	if errBuild != nil {
+		return filters, errBuild
+	}
+
+	filters.ArgIndex, errBuild = sql_utils.BuildPriceCondition(
+		params.Price,
+		"ep.price_type",
+		"ep.currency",
+		"ep.min_price",
+		"ep.max_price",
+		"price",
+		filters.ArgIndex,
+		&conditions,
+		&filters.Args)
+	if errBuild != nil {
+		return filters, errBuild
+	}
+
+	filters.ArgIndex, errBuild = sql_utils.BuildBitmaskCondition(
+		params.Accessibility,
+		"edp.space_accessibility_flags",
+		"accessibility",
+		filters.ArgIndex,
+		&conditions,
+		&filters.Args)
+	if errBuild != nil {
+		return filters, errBuild
+	}
+
+	filters.ArgIndex, errBuild = sql_utils.BuildBitmaskCondition(
+		params.VisitorInfos,
+		"ep.visitor_info_flags",
+		"visitor_infos",
+		filters.ArgIndex,
+		&conditions,
+		&filters.Args)
+	if errBuild != nil {
+		return filters, errBuild
+	}
+
+	if len(params.EventTypes) > 0 {
+		filters.ArgIndex, errBuild = sql_utils.BuildJSONArrayIntCondition(
+			"or",
+			params.EventTypes,
+			"types",
+			0, // index 0 = type_id
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args,
+		)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if len(params.Genres) > 0 {
+		filters.ArgIndex, errBuild = sql_utils.BuildJSONArrayIntCondition(
+			"or",
+			params.Genres,
+			"types",
+			1, // index 1 = genre_id
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args,
+		)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if len(params.Tags) > 0 {
+		tagsStr := strings.Join(params.Tags, ",")
+		filters.ArgIndex, errBuild = sql_utils.BuildInConditionForStringSlice(
+			tagsStr,
+			"tags && $%d::text[]", // Array overlap operator
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args,
+		)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if len(params.OrgUuids) > 0 {
+		filters.ArgIndex, errBuild = sql_utils.BuildColumnInUuidCondition(
+			params.OrgUuids,
+			"ep.org_uuid",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if len(params.VenueUuids) > 0 {
+		filters.ArgIndex, errBuild = sql_utils.BuildColumnInUuidCondition(
+			params.VenueUuids,
+			"COALESCE(edp.venue_uuid, ep.venue_uuid)",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if len(params.SpaceUuids) > 0 {
+		filters.ArgIndex, errBuild = sql_utils.BuildColumnInUuidCondition(
+			params.SpaceUuids,
+			"COALESCE(edp.space_uuid, ep.space_uuid)",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	if len(params.EventUuids) > 0 {
+		filters.ArgIndex, errBuild = sql_utils.BuildColumnInUuidCondition(
+			params.EventUuids,
+			"edp.event_uuid",
+			filters.ArgIndex,
+			&conditions,
+			&filters.Args)
+		if errBuild != nil {
+			return filters, errBuild
+		}
+	}
+
+	// Join all conditions
+	if len(conditions) > 0 {
+		filters.ConditionsStr = " AND " + strings.Join(conditions, " AND ")
+	}
+
+	// Build limit/offset clause
+	filters.LimitClause,
+		filters.ArgIndex,
+		errBuild =
+		sql_utils.BuildLimitOffsetClause(
+			params.Limit,
+			params.Offset,
+			filters.ArgIndex,
+			&filters.Args)
+	if errBuild != nil {
+		return filters, errBuild
+	}
+
+	// Geolist, uses the filters.PortalJoin/filters.PortalConditions
+	if params.GeolistRegion != "" {
+		parts := strings.Split(params.GeolistRegion, ",")
+		if len(parts) != 3 {
+			return filters, errors.New("geolist_region must contain 3 parts")
+		}
+
+		countrySlug := parts[0]
+		stateSlug := parts[1]
+		regionSlug := parts[2]
+
+		pattern := `
+			JOIN %s.geolist_country glc ON glc.slug = $%d
+			JOIN %s.geolist_state gls ON gls.country_code = glc.code AND gls.slug = $%d
+			JOIN %s.geolist_region glr ON glr.country_code = glc.code AND glr.state_code = gls.code AND glr.slug = $%d
+		`
+		filters.Args = append(filters.Args, countrySlug, stateSlug, regionSlug)
+		filters.PortalJoin = fmt.Sprintf(
+			pattern,
+			h.DbSchema, filters.ArgIndex,
+			h.DbSchema, filters.ArgIndex+1,
+			h.DbSchema, filters.ArgIndex+2)
+		filters.ArgIndex += 3
+
+		filters.PortalConditions = "AND ST_Covers(glr.geometry, COALESCE(edp.venue_point, ep.venue_point))"
+	}
+
+	// Portal
+	if params.PortalUuid != "" {
+		if params.GeolistRegion != "" {
+			return filters, errors.New("portal and geolist_region filters cannot be used together")
+		}
+
+		// Portal UUID
+		filters.Args = append(filters.Args, params.PortalUuid)
+		portalArgIndex := filters.ArgIndex
+		filters.ArgIndex++
+
+		filters.PortalJoin = fmt.Sprintf(`
+			JOIN %s.portal p
+				ON p.uuid = $%d::uuid
+		`, h.DbSchema, portalArgIndex)
+
+		// Optional geometry UUID
+		if params.PortalGeometryUuid != "" {
+			filters.Args = append(filters.Args, params.PortalGeometryUuid)
+			geometryArgIndex := filters.ArgIndex
+			filters.ArgIndex++
+
+			filters.PortalJoin += fmt.Sprintf(`
+	            LEFT JOIN %s.portal_geometry pg
+    	            ON pg.uuid = $%d::uuid
+				`, h.DbSchema, geometryArgIndex)
+		} else {
+			filters.PortalJoin += fmt.Sprintf(`
+	            LEFT JOIN %s.portal_geometry pg
+					ON pg.portal_uuid = p.uuid
+						AND pg.parent_uuid IS NULL
+        		`, h.DbSchema)
+		}
+
+		filters.PortalConditions = app.UranusInstance.SqlPortalCondition
+	}
+
+	return filters, nil
 }

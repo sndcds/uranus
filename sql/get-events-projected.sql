@@ -16,10 +16,11 @@ SELECT
 
     CASE
         WHEN edp.release_status IS NULL
-        OR edp.release_status = 'inherited'
+            OR edp.release_status = 'inherited'
         THEN ep.release_status
         ELSE edp.release_status
-        END
+    END
+
     AS release_status,
 
     edp.ticket_link,
@@ -80,16 +81,18 @@ JOIN {{schema}}.event_projection ep
 
 CROSS JOIN LATERAL (
     SELECT
-        DATE_TRUNC('minute', CASE
-            WHEN edp.end_date IS NOT NULL
-                AND edp.end_date - edp.start_date > 5
-                AND edp.start_date <= $1::date
-                AND edp.end_date >= $1::date
-            THEN $1::date + TIME '23:59'
-            ELSE
-                edp.start_date
-                    + COALESCE(edp.start_time, TIME '00:00')
-        END) AS pagination_sort_at
+        DATE_TRUNC('minute',
+            CASE
+                WHEN edp.end_date IS NOT NULL
+                    AND edp.end_date - edp.start_date > 5
+                    AND edp.start_date <= $1::date
+                    AND edp.end_date >= $1::date
+                THEN $1::date + TIME '23:59'
+                ELSE
+                    edp.start_date
+                        + COALESCE(edp.start_time, TIME '00:00')
+            END
+        ) AS pagination_sort_at
 ) AS event_sort
 
 WHERE ep.release_status IN (
@@ -101,10 +104,9 @@ WHERE ep.release_status IN (
 
     AND {{date_conditions}}
 
-{{conditions}}
-{{portal_conditions}}
+    {{conditions}}
+    {{portal_conditions}}
 
-ORDER BY
-{{order_by_conditions}}
+ORDER BY {{order_by_conditions}}
 
 {{limit}}

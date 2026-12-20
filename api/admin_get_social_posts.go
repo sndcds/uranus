@@ -5,13 +5,15 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminGetSocialPosts(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-social-posts")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-social-posts")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 	orgUuid, filtered := gc.GetQuery("org_uuid")
@@ -23,11 +25,15 @@ func (h *ApiHandler) AdminGetSocialPosts(gc *gin.Context) {
 	// Match the social-account list: organization filter and permission-scoped
 	// results, without a separate pagination convention.
 	query := h.socialPostQuery() + fmt.Sprintf(`
-		WHERE EXISTS (SELECT 1 FROM %s.user_organization_link l
-			JOIN %s.organization_member_link m
-				ON m.org_uuid = l.org_uuid AND m.user_uuid = l.user_uuid AND m.has_joined = true
-			WHERE l.org_uuid = p.org_uuid AND l.user_uuid = $1
-			AND (l.permissions & $2) = $2)`, h.DbSchema, h.DbSchema)
+	    WHERE EXISTS (
+    	    SELECT 1
+        	FROM %s.organization_member_link m
+        	WHERE m.org_uuid = p.org_uuid
+          		AND m.user_uuid = $1
+          		AND m.has_joined = TRUE
+          		AND (m.permissions & $2) = $2
+		)`,
+		h.DbSchema)
 	args := []any{userUuid, int64(app.UserPermEditOrg)}
 	if filtered {
 		query += " AND p.org_uuid = $3"

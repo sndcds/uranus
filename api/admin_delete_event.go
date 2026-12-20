@@ -6,12 +6,22 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	"github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Deletes the specified event and all associated event dates through
+// PostgreSQL cascading deletes, after verifying the user's password and
+// organization permissions.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires the authenticated user to re-enter their password.
+//   - Requires UserPermDeleteEvent for the organization associated with the event.
+
 func (h *ApiHandler) AdminDeleteEvent(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-delete-event")
+	apiRequest := api_utils.NewRequest(gc, "admin-delete-event")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -21,22 +31,23 @@ func (h *ApiHandler) AdminDeleteEvent(gc *gin.Context) {
 		return
 	}
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		apiRequest.Required("eventUuid is required")
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("event_uuid", eventUuid)
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-
-		// Permission check
+		// Get the orgUuid first
 		orgUuid, err := h.GetOrgUuidByEventUuidTx(gc, tx, eventUuid)
 		if err != nil {
 			return TxInternalError(err)
 		}
 
-		txErr := h.CheckOrgPermissionTx(gc, tx, userUuid, orgUuid, app.UserPermDeleteEvent)
+		// Check if user has permissions to delete an event
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, orgUuid, app.UserPermDeleteEvent)
 		if txErr != nil {
 			return txErr
 		}
@@ -62,7 +73,7 @@ func (h *ApiHandler) AdminDeleteEvent(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Message)
 		return
 	}

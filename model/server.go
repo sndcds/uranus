@@ -1,16 +1,18 @@
 package model
 
-import "github.com/sndcds/grains/grains_file"
+import (
+	file_utils "github.com/sndcds/uranus-utils/file"
+)
 
 type HealthResponse struct {
-	Status      string                     `json:"status"`
-	Goroutines  map[string]uint64          `json:"goroutines"`
-	Threads     map[string]uint64          `json:"threads"`
-	CPU         CPUInfo                    `json:"cpu"`
-	Memory      MemoryInfo                 `json:"memory"`
-	Host        HostInfo                   `json:"host"`
-	Dirs        []grains_file.MultiDirInfo `json:"dirs"`
-	Temperature interface{}                `json:"temperature"`
+	Status      string                    `json:"status"`
+	Goroutines  map[string]uint64         `json:"goroutines"`
+	Threads     map[string]uint64         `json:"threads"`
+	CPU         CPUInfo                   `json:"cpu"`
+	Memory      MemoryInfo                `json:"memory"`
+	Host        HostInfo                  `json:"host"`
+	Dirs        []file_utils.MultiDirInfo `json:"dirs"`
+	Temperature interface{}               `json:"temperature"`
 }
 
 type CPUInfo struct {

@@ -10,6 +10,8 @@ import (
 	"github.com/sndcds/uranus/service"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) socialRenderContent(gc *gin.Context, tx pgx.Tx, post model.SocialPost) (*model.ContentItem, *ApiTxError) {
 	_, explicit := gc.Request.URL.Query()["lang"]
 	return h.socialRenderContentTx(gc.Request.Context(), tx, post, gc.Query("lang"), explicit)

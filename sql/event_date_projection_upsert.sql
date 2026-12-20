@@ -13,6 +13,7 @@ INSERT INTO {{schema}}.event_date_projection (
     ticket_link, availability_status_id,
     accessibility_info, custom, created_at, modified_at
 )
+
 SELECT DISTINCT ON (ed.uuid)
     ed.uuid,
     ed.event_uuid,

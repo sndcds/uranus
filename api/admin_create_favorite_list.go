@@ -7,13 +7,25 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	"github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Creates a favorite list for the specified organization.
+
+// Status: Inactive (currently not in use)
+// Tested: Not verified
+// Permission checks:
+//   - Requires UserPermAddFavoriteList for the specified organization.
+//   - Enforced by CheckAllOrgPermissionsTx within the database transaction.
+
+// TODO:
+//   - Add validation for duplicate favorite list names, if required.
+//   - Consider returning the created favorite list UUID in the response.
+
 func (h *ApiHandler) AdminCreateFavoriteList(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-create-favorite-list")
+	apiRequest := api_utils.NewRequest(gc, "admin-create-favorite-list")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -21,7 +33,7 @@ func (h *ApiHandler) AdminCreateFavoriteList(gc *gin.Context) {
 		OrgUuid          string `json:"org_uuid" binding:"required"`
 		FavoriteListName string `json:"favorite_list_name" binding:"required"`
 	}
-	payload, ok := grains_api.DecodeJSONBody[Payload](gc, apiRequest)
+	payload, ok := api_utils.DecodeJSONBody[Payload](gc, apiRequest)
 	if !ok {
 		apiRequest.PayloadError()
 		return
@@ -33,18 +45,18 @@ func (h *ApiHandler) AdminCreateFavoriteList(gc *gin.Context) {
 		return
 	}
 
-	apiRequest.Metadata["org_uuid"] = payload.OrgUuid
-	apiRequest.Metadata["portal_name"] = favoriteListName
+	apiRequest.SetMeta("org_uuid", payload.OrgUuid)
+	apiRequest.SetMeta("favorite_list_name", favoriteListName)
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		txErr := h.CheckAllOrgPermissionsTx(gc, tx, userUuid, payload.OrgUuid, app.UserPermAddFavoriteList)
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, payload.OrgUuid, app.UserPermAddFavoriteList)
 		if txErr != nil {
-			debugf(txErr.Error())
 			return txErr
 		}
 
-		favoriteListUuid, err := grains_uuid.Uuidv7String()
-		apiRequest.Metadata["favorite_list_uuid"] = favoriteListUuid
+		favoriteListUuid, err := uuid7_utils.Uuidv7String()
+		apiRequest.SetMeta("favorite_list_uuid", favoriteListUuid)
 		query := fmt.Sprintf(`
 			INSERT INTO %s.favorite_list (uuid, org_uuid, created_by, name)
 			VALUES ($1::uuid, $2::uuid, $3::uuid, $4)`,
@@ -60,7 +72,7 @@ func (h *ApiHandler) AdminCreateFavoriteList(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

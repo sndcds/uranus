@@ -4,20 +4,30 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// PermissionNote: User must be authenticated.
-// The endpoint returns only organizations for which the authenticated user
-// has a link in user_organization_link. The response includes the user’s
-// permissions for each organization (edit, delete, manage team).
-// PermissionChecks: Handled in SQL query; no additional checks needed here.
-// Verified: 2026-01-12, Roald
+// AdminGetOrgList() Retrieves the list of organizations accessible to the
+// authenticated user, including organization details, upcoming event counts,
+// venue and space counts, logos, and the user's permissions for each
+// organization.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires an authenticated user.
+//   - Organization visibility and access filtering are handled by SqlAdminGetOrgList
+//     using the authenticated user's UUID.
+//   - Organization permissions are used to determine whether the user can edit the
+//     organization, delete it, or manage its team.
+
+// TODO:
+//   - Check rows.Err() after iterating over the query results.
 
 func (h *ApiHandler) AdminGetOrgList(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-org-list")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-org-list")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -29,54 +39,72 @@ func (h *ApiHandler) AdminGetOrgList(gc *gin.Context) {
 	}
 	defer rows.Close()
 
-	var logoUuid *string
-	var lightThemeLogoUuid *string
-	var darkThemeLogoUuid *string
-
 	type Response struct {
-		Organizations []model.OrgListItem `json:"organizations"`
+		Organizations     []model.OrgListItem `json:"organizations"`
+		OrganizationCount int32               `json:"organization_count"`
 	}
 
-	var result Response
-	var userPermissions app.Permissions
+	result := Response{
+		Organizations: []model.OrgListItem{},
+	}
+
 	for rows.Next() {
-		var e model.OrgListItem
-		if err := rows.Scan(
-			&e.Uuid,
-			&e.Name,
-			&e.City,
-			&e.Country,
-			&e.TotalUpcomingEvents,
-			&e.VenueCount,
-			&e.SpaceCount,
+		var org model.OrgListItem
+		var userPermissions app.Permissions
+		var logoUuid *string
+		var lightThemeLogoUuid *string
+		var darkThemeLogoUuid *string
+
+		err := rows.Scan(
+			&org.Uuid,
+			&org.Name,
+			&org.City,
+			&org.Country,
+			&org.TotalUpcomingEvents,
+			&org.VenueCount,
+			&org.SpaceCount,
 			&userPermissions,
 			&logoUuid,
 			&lightThemeLogoUuid,
 			&darkThemeLogoUuid,
-		); err != nil {
+		)
+
+		if err != nil {
+			debugf(err.Error())
 			apiRequest.InternalServerError()
 			return
 		}
 
 		if logoUuid != nil {
 			url := ImageUrl(*logoUuid)
-			e.LogoUrl = &url
+			org.LogoUrl = &url
 		}
+
 		if lightThemeLogoUuid != nil {
 			url := ImageUrl(*lightThemeLogoUuid)
-			e.LightThemeLogoUrl = &url
+			org.LightThemeLogoUrl = &url
 		}
+
 		if darkThemeLogoUuid != nil {
 			url := ImageUrl(*darkThemeLogoUuid)
-			e.DarkThemeLogoUrl = &url
+			org.DarkThemeLogoUrl = &url
 		}
 
-		e.CanEditOrg = userPermissions.Has(app.UserPermEditOrg)
-		e.CanDeleteOrg = userPermissions.Has(app.UserPermDeleteOrg)
-		e.CanManageTeam = userPermissions.Has(app.UserPermManageTeam)
+		org.CanEditOrg = userPermissions.Has(app.UserPermEditOrg)
+		org.CanDeleteOrg = userPermissions.Has(app.UserPermDeleteOrg)
+		org.CanManageTeam = userPermissions.Has(app.UserPermManageTeam)
 
-		result.Organizations = append(result.Organizations, e)
+		result.Organizations = append(result.Organizations, org)
 	}
+
+	err = rows.Err()
+	if err != nil {
+		debugf(err.Error())
+		apiRequest.InternalServerError()
+		return
+	}
+
+	result.OrganizationCount = int32(len(result.Organizations))
 
 	apiRequest.Success(http.StatusOK, result)
 }

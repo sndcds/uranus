@@ -7,18 +7,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
 	"github.com/sndcds/pluto"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminDeletePlutoImage(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-delete-pluto-image")
+	apiRequest := api_utils.NewRequest(gc, "admin-delete-pluto-image")
 
 	plutoContext := gc.Param("context")
 
-	contextUuid := gc.Param("contextUuid")
-	if contextUuid == "" {
-		apiRequest.Required("contextUuid is required")
+	contextUuid, ok := apiRequest.RequiredParam(gc, "contextUuid")
+	if !ok {
 		return
 	}
 
@@ -36,7 +37,7 @@ func (h *ApiHandler) AdminDeletePlutoImage(gc *gin.Context) {
 
 	identifier := gc.Param("identifier")
 	if !validator(identifier) {
-		apiRequest.Required("unknown identifier")
+		apiRequest.Error(http.StatusBadRequest, "parameter identifier is invalid")
 		return
 	}
 
@@ -54,8 +55,10 @@ func (h *ApiHandler) AdminDeletePlutoImage(gc *gin.Context) {
 	apiRequest.SuccessNoData(plutoDeleteImageResult.HttpStatus, plutoDeleteImageResult.Message)
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpsertPlutoImage(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-upsert-pluto-image")
+	apiRequest := api_utils.NewRequest(gc, "admin-upsert-pluto-image")
 	userUuid := h.userUuid(gc)
 
 	// TODO: Check user permissions for different contexts
@@ -85,7 +88,7 @@ func (h *ApiHandler) AdminUpsertPlutoImage(gc *gin.Context) {
 	identifier := gc.Param("identifier")
 	apiRequest.SetMeta("pluto_image_identifier", identifier)
 	if !validator(identifier) {
-		apiRequest.Error(http.StatusBadRequest, "unknown identifier")
+		apiRequest.Error(http.StatusBadRequest, "parameter identifier is invalid")
 		return
 	}
 

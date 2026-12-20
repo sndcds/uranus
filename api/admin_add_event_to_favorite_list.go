@@ -6,12 +6,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	"github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Toggles the authenticated user's favorite status for an event date.
+
+// Status: Inactive (currently not used)
+// Tested: Not yet
+// Permission checks: Requires an authenticated user; users can only modify
+// their own favorites.
+
 func (h *ApiHandler) AdminToggleFavoriteEventDate(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-add-event-date-to-favorite-list")
+	apiRequest := api_utils.NewRequest(gc, "admin-toggle-favorite-event_data")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -21,32 +28,27 @@ func (h *ApiHandler) AdminToggleFavoriteEventDate(gc *gin.Context) {
 		EventUuid        string  `json:"event_uuid" binding:"required"`
 		EventDateUuid    *string `json:"event_date_uuid"`
 	}
-	payload, ok := grains_api.DecodeJSONBody[Payload](gc, apiRequest)
+
+	payload, ok := api_utils.DecodeJSONBody[Payload](gc, apiRequest)
 	if !ok {
 		apiRequest.PayloadError()
 		return
 	}
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		txErr := h.CheckAllOrgPermissionsTx(
-			gc,
-			tx,
-			userUuid,
-			payload.OrgUuid,
-			app.UserPermAddToFavoriteList,
-		)
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, payload.OrgUuid, app.UserPermAddToFavoriteList)
 		if txErr != nil {
-			debugf(txErr.Error())
 			return txErr
 		}
 
 		// First try deleting existing favorite
 		deleteQuery := fmt.Sprintf(`
-		DELETE FROM %s.favorite
-		WHERE list_uuid = $1::uuid
-		  AND context = $2
-		  AND context_uuid = $3::uuid
-	`, h.DbSchema)
+			DELETE FROM %s.favorite
+			WHERE list_uuid = $1::uuid
+				AND context = $2
+				AND context_uuid = $3::uuid`,
+			h.DbSchema)
 
 		deleteResult, err := tx.Exec(
 			ctx,
@@ -61,7 +63,7 @@ func (h *ApiHandler) AdminToggleFavoriteEventDate(gc *gin.Context) {
 
 		// If something was deleted, we're done (toggle off)
 		if deleteResult.RowsAffected() > 0 {
-			apiRequest.Metadata["favorite_status"] = false
+			apiRequest.SetMeta("favorite_status", false)
 			return nil
 		}
 
@@ -69,8 +71,8 @@ func (h *ApiHandler) AdminToggleFavoriteEventDate(gc *gin.Context) {
 		insertQuery := fmt.Sprintf(`
 			INSERT INTO %s.favorite
 			(list_uuid, created_by, context, context_uuid)
-			VALUES ($1::uuid, $2::uuid, $3, $4::uuid)
-			`, h.DbSchema)
+			VALUES ($1::uuid, $2::uuid, $3, $4::uuid)`,
+			h.DbSchema)
 
 		_, err = tx.Exec(
 			ctx,
@@ -84,13 +86,12 @@ func (h *ApiHandler) AdminToggleFavoriteEventDate(gc *gin.Context) {
 			return TxInternalError(err)
 		}
 
-		apiRequest.Metadata["favorite_status"] = true
-
+		apiRequest.SetMeta("favorite_status", true)
 		return nil
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

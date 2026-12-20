@@ -12,6 +12,8 @@ import (
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) RunSocialWorker(ctx context.Context, once bool) error {
 	interval := h.Config.SocialWorkerInterval
 	batchSize := h.Config.SocialWorkerBatchSize

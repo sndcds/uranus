@@ -1,19 +1,20 @@
 SELECT
     p.org_uuid,
+    p.slug,
     p.name,
     p.description,
-    p.spatial_filter_mode,
-    p.prefilter,
-    ST_AsGeoJSON(geometry)::json AS geometry,
-    p.style,
-    p.header,
-    p.footer
+    p.filter,
+    p.config,
+    p.geometry_uuid,
+    p.geographic_filter,
+    p.org_filter
 
 FROM {{schema}}.portal p
 
-JOIN {{schema}}.user_organization_link uol
-    ON uol.org_uuid = p.org_uuid
-    AND uol.user_uuid = $2::uuid
-    AND (uol.permissions & 0x200000000) <> 0
+JOIN {{schema}}.organization_member_link oml
+    ON oml.org_uuid = p.org_uuid
+    AND oml.user_uuid = $2::uuid
+    AND oml.has_joined = TRUE
+    AND (oml.permissions & 0x200000000) <> 0
 
 WHERE p.uuid = $1::uuid

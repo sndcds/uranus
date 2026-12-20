@@ -6,14 +6,23 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
+
+// Purpose: Removes a member from the specified organization and deletes their
+
+// associated organization permissions.
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Requires the authenticated user to re-enter their password.
+//   - Requires UserPermManageTeam for the specified organization.
 
 func (h *ApiHandler) AdminDeleteOrgTeamMember(gc *gin.Context) {
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
-	apiRequest := grains_api.NewRequest(gc, "admin-delete-org-team-member")
+	apiRequest := api_utils.NewRequest(gc, "admin-delete-org-team-member")
 
 	err := h.VerifyUserPassword(gc, userUuid)
 	if err != nil {
@@ -21,33 +30,31 @@ func (h *ApiHandler) AdminDeleteOrgTeamMember(gc *gin.Context) {
 		return
 	}
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("org_uuid", orgUuid)
 
-	memberUuid := gc.Param("memberUuid")
-	if memberUuid == "" {
-		apiRequest.Required("memberUuid is required")
+	memberUuid, ok := apiRequest.RequiredParam(gc, "memberUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("member_uuid", memberUuid)
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-
-		txErr := h.CheckAllOrgPermissionsTx(
-			gc, tx, userUuid, orgUuid,
-			app.UserPermManageTeam)
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, orgUuid, app.UserPermManageTeam)
 		if txErr != nil {
 			return txErr
 		}
 
-		query := fmt.Sprintf(
-			`DELETE FROM %s.organization_member_link
-			 WHERE org_uuid = $1::uuid
-			   AND user_uuid = $2::uuid`,
+		query := fmt.Sprintf(`
+			DELETE FROM %s.organization_member_link
+			WHERE org_uuid = $1::uuid
+				AND user_uuid = $2::uuid`,
 			h.DbSchema)
 
 		result, err := tx.Exec(ctx, query, orgUuid, memberUuid)
@@ -62,22 +69,11 @@ func (h *ApiHandler) AdminDeleteOrgTeamMember(gc *gin.Context) {
 			}
 		}
 
-		query = fmt.Sprintf(
-			`DELETE FROM %s.user_organization_link
-			 WHERE org_uuid = $1::uuid
-			   AND user_uuid = $2::uuid`,
-			h.DbSchema)
-
-		_, err = tx.Exec(ctx, query, orgUuid, memberUuid)
-		if err != nil {
-			return TxInternalError(err)
-		}
-
 		return nil
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

@@ -5,12 +5,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminGetSocialPost(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-social-post")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-social-post")
 	ctx := gc.Request.Context()
 	postUuid, ok := socialPostUuid(gc, apiRequest)
 	if !ok {

@@ -6,14 +6,22 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// Purpose: Creates a social media post for the specified organization,
+// including its configured targets.
+
+// Status: Not used yet
+// Tested: Not verified
+// Permission checks:
+//   - Requires UserPermEditOrg for the specified organization.
+
 func (h *ApiHandler) AdminCreateSocialPost(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-create-social-post")
+	apiRequest := api_utils.NewRequest(gc, "admin-create-social-post")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -21,7 +29,7 @@ func (h *ApiHandler) AdminCreateSocialPost(gc *gin.Context) {
 	if payload == nil {
 		return
 	}
-	postUuid, err := grains_uuid.Uuidv7String()
+	postUuid, err := uuid7_utils.Uuidv7String()
 	if err != nil {
 		apiRequest.InternalServerError()
 		return
@@ -29,7 +37,9 @@ func (h *ApiHandler) AdminCreateSocialPost(gc *gin.Context) {
 
 	var result model.SocialPost
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		if txErr := h.CheckAllOrgPermissionsTx(gc, tx, userUuid, *payload.OrgUuid.Value, app.UserPermEditOrg); txErr != nil {
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, *payload.OrgUuid.Value, app.UserPermEditOrg)
+		if txErr != nil {
 			return txErr
 		}
 		query := fmt.Sprintf(`

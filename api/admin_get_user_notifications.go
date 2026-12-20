@@ -6,23 +6,24 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// PermissionNote: Returns notifications about events for the authenticated user.
-// PermissionChecks: Done in PSQL.
+// TODO: Docs
+
+// Permission note: Returns notifications about events for the authenticated user.
+// Permission checks: Done in PSQL.
 // Verified: 2026-01-12, Roald
 
 func (h *ApiHandler) AdminGetUserEventNotifications(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-user-event-notifications")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-user-event-notifications")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
 

@@ -6,10 +6,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
-type upsertSpaceReq struct {
+type upsertSpacePayload struct {
 	SpaceUuid            *string `json:"space_uuid"`
 	VenueUuid            *string `json:"venue_uuid"`
 	Name                 *string `json:"name"`
@@ -23,20 +24,20 @@ type upsertSpaceReq struct {
 	AccessibilitySummary *string `json:"accessibility_summary"`
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpsertSpace(gc *gin.Context) {
+	apiRequest := api_utils.NewRequest(gc, "admin-upsert-space")
 	ctx := gc.Request.Context()
 
-	var req upsertSpaceReq
-	if err := gc.ShouldBindJSON(&req); err != nil {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	var payload upsertSpacePayload
+	if err := gc.ShouldBindJSON(&payload); err != nil {
+		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
 	}
 
-	if req.SpaceUuid == nil && req.VenueUuid == nil {
-		gc.JSON(
-			http.StatusBadRequest,
-			gin.H{"error": "venueId is required when creating a space"},
-		)
+	if payload.SpaceUuid == nil && payload.VenueUuid == nil {
+		apiRequest.Error(http.StatusBadRequest, "venueId is required when creating a space")
 		return
 	}
 
@@ -44,21 +45,21 @@ func (h *ApiHandler) AdminUpsertSpace(gc *gin.Context) {
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
 
-		if req.SpaceUuid == nil {
+		if payload.SpaceUuid == nil {
 			// Create
 			err := tx.QueryRow(
 				ctx,
 				app.UranusInstance.SqlInsertSpace,
-				req.VenueUuid,
-				req.Name,
-				req.Description,
-				req.SpaceTypeId,
-				req.BuildingLevel,
-				req.TotalCapacity,
-				req.SeatingCapacity,
-				req.WebLink,
-				req.AccessibilityFlags,
-				req.AccessibilitySummary,
+				payload.VenueUuid,
+				payload.Name,
+				payload.Description,
+				payload.SpaceTypeId,
+				payload.BuildingLevel,
+				payload.TotalCapacity,
+				payload.SeatingCapacity,
+				payload.WebLink,
+				payload.AccessibilityFlags,
+				payload.AccessibilitySummary,
 			).Scan(&spaceUuid)
 
 			if err != nil {
@@ -70,21 +71,21 @@ func (h *ApiHandler) AdminUpsertSpace(gc *gin.Context) {
 
 		} else {
 			// Update
-			spaceUuid = *req.SpaceUuid
+			spaceUuid = *payload.SpaceUuid
 
 			_, err := tx.Exec(
 				ctx,
 				app.UranusInstance.SqlUpdateSpace,
 				spaceUuid,
-				req.Name,
-				req.Description,
-				req.SpaceTypeId,
-				req.BuildingLevel,
-				req.TotalCapacity,
-				req.SeatingCapacity,
-				req.WebLink,
-				req.AccessibilityFlags,
-				req.AccessibilitySummary,
+				payload.Name,
+				payload.Description,
+				payload.SpaceTypeId,
+				payload.BuildingLevel,
+				payload.TotalCapacity,
+				payload.SeatingCapacity,
+				payload.WebLink,
+				payload.AccessibilityFlags,
+				payload.AccessibilitySummary,
 			)
 
 			if err != nil {
@@ -106,12 +107,11 @@ func (h *ApiHandler) AdminUpsertSpace(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		gc.JSON(txErr.Code, gin.H{"error": txErr.Error()})
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
+		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
 
-	gc.JSON(http.StatusOK, gin.H{
-		"message": "Space upserted successfully",
-		"uuid":    spaceUuid,
-	})
+	apiRequest.SetMeta("space_uuid", spaceUuid)
+	apiRequest.SuccessNoData(http.StatusOK, "space upserted successfully")
 }

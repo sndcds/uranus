@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
@@ -28,22 +28,39 @@ type portalGeometryChildType struct {
 	Count int64  `json:"count"`
 }
 
+// GetPortalGeometries returns the hierarchical geometry structure of a portal.
+//
+// Purpose:
+//   - Requires a valid portal UUID as a request parameter.
+//   - Retrieves the portal's configured geometries and their geographic data.
+//   - Includes geometry descriptions, display order, administrative levels, and
+//     types.
+//   - Includes child geometry type counts.
+//   - Builds a nested hierarchy using parent-child relationships.
+//   - Preserves the database ordering of geometries at every hierarchy level.
+//   - Returns an empty result when the portal exists but has no geometries.
+//   - Returns Not Found if the portal does not exist.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetPortalGeometries(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-portal-geometries")
-	portalUuid := gc.Param("uuid")
-	if portalUuid == "" {
-		apiRequest.Required("portal uuid is required")
+	apiRequest := api_utils.NewRequest(gc, "get-portal-geometries")
+
+	portalUuid, ok := apiRequest.RequiredParam(gc, "portalIdentifier")
+	if !ok {
 		return
 	}
 	if !app.ValidUuid(portalUuid) {
-		apiRequest.Error(http.StatusBadRequest, "invalid portal uuid")
+		apiRequest.Error(http.StatusBadRequest, "parameter portalIdentifier must be a valid UUID")
 		return
 	}
-	apiRequest.SetMeta("portal_uuid", portalUuid)
 
-	rows, err := h.DbPool.Query(gc.Request.Context(), app.UranusInstance.SqlGetPortalGeometries, portalUuid)
+	rows, err := h.DbPool.Query(
+		gc.Request.Context(),
+		app.UranusInstance.SqlGetPortalGeometries,
+		portalUuid)
 	if err != nil {
-		debugf("get portal geometries: %v", err)
+		debugf("%s, %v", apiRequest.ResponseType, err)
 		apiRequest.InternalServerError()
 		return
 	}
@@ -55,7 +72,7 @@ func (h *ApiHandler) GetPortalGeometries(gc *gin.Context) {
 		portalExists = true
 		var geometryUuid *string
 		geometry := &portalGeometry{}
-		if err := rows.Scan(
+		err := rows.Scan(
 			&geometryUuid,
 			&geometry.ParentUuid,
 			&geometry.Name,
@@ -65,8 +82,9 @@ func (h *ApiHandler) GetPortalGeometries(gc *gin.Context) {
 			&geometry.Type,
 			&geometry.Geometry,
 			&geometry.ChildTypes,
-		); err != nil {
-			debugf("scan portal geometry: %v", err)
+		)
+		if err != nil {
+			debugf("%s, %v", apiRequest.ResponseType, err)
 			apiRequest.InternalServerError()
 			return
 		}
@@ -76,7 +94,7 @@ func (h *ApiHandler) GetPortalGeometries(gc *gin.Context) {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		debugf("read portal geometries: %v", err)
+		debugf("%s, %v", apiRequest.ResponseType, err)
 		apiRequest.InternalServerError()
 		return
 	}
@@ -87,15 +105,31 @@ func (h *ApiHandler) GetPortalGeometries(gc *gin.Context) {
 
 	geometry, err := buildPortalGeometryTree(geometries)
 	if err != nil {
-		debugf("build portal geometry tree for %s: %v", portalUuid, err)
+		debugf("%s, %v", apiRequest.ResponseType, err)
 		apiRequest.InternalServerError()
 		return
 	}
-	apiRequest.Success(http.StatusOK, gin.H{"geometry": geometry})
+	apiRequest.Success(http.StatusOK, gin.H{"portal": geometry})
 }
 
-// The query orders all rows by order, name and UUID. Appending in that order
-// preserves the same deterministic ordering for siblings at every depth.
+// buildPortalGeometryTree builds a nested geometry hierarchy from a flat list
+// of geometries.
+//
+// Purpose:
+//   - Indexes geometries by UUID.
+//   - Identifies the main geometry as the root node.
+//   - Assigns each geometry to its parent.
+//   - Preserves the input order when appending child geometries.
+//   - Validates that exactly one root geometry exists.
+//   - Rejects geometries whose parent is not part of the supplied list.
+//   - Detects disconnected cyclic hierarchies.
+//   - Returns nil when the input list is empty.
+//
+// Returns an error if the hierarchy has multiple roots, no root, an invalid
+// parent reference, or a cycle.
+//
+// Status: Active
+// Tested: Verified
 func buildPortalGeometryTree(geometries []*portalGeometry) (*portalGeometry, error) {
 	byUuid := make(map[string]*portalGeometry, len(geometries))
 	var root *portalGeometry

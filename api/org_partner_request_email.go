@@ -28,6 +28,8 @@ type orgPartnerRequestEmailData struct {
 	RedirectLink string
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) loadOrgPartnerRequestEmailData(ctx context.Context, fromOrgUuid, toOrgUuid string) (orgPartnerRequestEmailData, error) {
 	query := fmt.Sprintf(`
 		SELECT from_org.name, to_org.name, COALESCE(r.message, '')
@@ -57,19 +59,22 @@ func (h *ApiHandler) sendOrgPartnerRequestEmails(fromOrgUuid, toOrgUuid string) 
 	}
 
 	query := fmt.Sprintf(`
-		SELECT u.email, COALESCE(u.locale, ''), u.display_name, u.first_name, u.last_name
+		SELECT
+			u.email,
+			COALESCE(u.locale, ''),
+			u.display_name,
+			u.first_name,
+			u.last_name
 		FROM %[1]s."user" u
 		WHERE EXISTS (
 			SELECT 1
-			FROM %[1]s.user_organization_link uol
-			JOIN %[1]s.organization_member_link oml
-			  ON oml.user_uuid = uol.user_uuid AND oml.org_uuid = uol.org_uuid
-			WHERE uol.user_uuid = u.uuid
-			  AND uol.org_uuid = $1::uuid
-			  AND oml.has_joined = TRUE
-			  AND (uol.permissions & $2::bigint) <> 0
-		)
-	`, h.DbSchema)
+			FROM %[1]s.organization_member_link oml
+			WHERE oml.user_uuid = u.uuid
+			  	AND oml.org_uuid = $1::uuid
+			  	AND oml.has_joined = TRUE
+			  	AND (oml.permissions & $2::bigint) <> 0
+		)`,
+		h.DbSchema)
 
 	rows, err := h.DbPool.Query(ctx, query, toOrgUuid, int64(app.UserPermAnswerPartnerRequest))
 	if err != nil {

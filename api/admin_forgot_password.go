@@ -9,13 +9,23 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_validation"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	password_utils "github.com/sndcds/uranus-utils/password"
 	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Initiates a password reset by generating a secure, time-limited
+// reset token and sending a password reset link to the user's email address.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Does not require authentication.
+//   - Does not reveal whether an account exists; returns the same response in
+//     either case.
+
 func (h *ApiHandler) ForgotPassword(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "forgot-password")
+	apiRequest := api_utils.NewRequest(gc, "admin-forgot-password")
 	ctx := gc.Request.Context()
 	successMessage := "If an account exists, a reset link has been sent."
 
@@ -50,7 +60,7 @@ func (h *ApiHandler) ForgotPassword(gc *gin.Context) {
 	}
 
 	//--------------------------------------------------------------------------
-	// Store token in DB with expiry
+	//  Store token in DB with expiry
 	//--------------------------------------------------------------------------
 
 	query = fmt.Sprintf(`
@@ -69,7 +79,7 @@ func (h *ApiHandler) ForgotPassword(gc *gin.Context) {
 	resetUrl := payload.Referer + "/app/reset-password?token=" + token
 
 	//--------------------------------------------------------------------------
-	// Email template
+	//  Email template
 	//--------------------------------------------------------------------------
 
 	layoutPath := fmt.Sprintf(
@@ -117,8 +127,21 @@ func (h *ApiHandler) ForgotPassword(gc *gin.Context) {
 	apiRequest.SuccessNoData(http.StatusOK, successMessage)
 }
 
+// Purpose: Resets a user's password using a valid, unexpired password reset token.
+// Validates the new password, updates the password hash and invalidates all
+// outstanding password reset tokens for the user.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Does not require authentication.
+//   - Requires a valid, unexpired password reset token.
+//   - Validates the new password against the account's email address.
+//   - Password update and token invalidation are performed within a database
+//     transaction.
+
 func (h *ApiHandler) ResetPassword(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "reset-password")
+	apiRequest := api_utils.NewRequest(gc, "reset-password")
 	ctx := gc.Request.Context()
 
 	var req struct {
@@ -158,17 +181,15 @@ func (h *ApiHandler) ResetPassword(gc *gin.Context) {
 		}
 
 		var userEmail string
-		query = fmt.Sprintf(`SELECT email FROM %s.user WHERE uuid = $1::uuid`, h.DbSchema)
-		err = tx.QueryRow(
-			ctx, query,
-			userUuid,
-		).Scan(&userEmail)
 
+		query = fmt.Sprintf(
+			`SELECT email FROM %s.user WHERE uuid = $1::uuid`, h.DbSchema)
+		err = tx.QueryRow(ctx, query, userUuid).Scan(&userEmail)
 		if err != nil {
 			return TxInternalError(nil)
 		}
 
-		err = grains_validation.ValidatePassword(userEmail, req.NewPassword, 12)
+		err = password_utils.ValidatePassword(userEmail, req.NewPassword, 12)
 		if err != nil {
 			return &ApiTxError{
 				Code: http.StatusUnprocessableEntity,
@@ -176,18 +197,22 @@ func (h *ApiHandler) ResetPassword(gc *gin.Context) {
 			}
 		}
 
-		hashed, err := app.EncryptPassword(req.NewPassword)
+		hashed, err := app.HashPassword(req.NewPassword)
 		if err != nil {
 			return TxInternalError(nil)
 		}
 
-		updateUserQuery := fmt.Sprintf(`UPDATE %s.user SET password_hash = $1 WHERE uuid = $2::uuid`, h.DbSchema)
+		updateUserQuery := fmt.Sprintf(
+			`UPDATE %s.user SET password_hash = $1 WHERE uuid = $2::uuid`,
+			h.DbSchema)
 		_, err = tx.Exec(ctx, updateUserQuery, hashed, userUuid)
 		if err != nil {
 			return TxInternalError(nil)
 		}
 
-		deleteQuery := fmt.Sprintf(`DELETE FROM %s.password_reset WHERE user_uuid = $1::uuid`, h.DbSchema)
+		deleteQuery := fmt.Sprintf(
+			`DELETE FROM %s.password_reset WHERE user_uuid = $1::uuid`,
+			h.DbSchema)
 		_, err = tx.Exec(ctx, deleteQuery, userUuid)
 		if err != nil {
 			return TxInternalError(nil)
@@ -197,7 +222,7 @@ func (h *ApiHandler) ResetPassword(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

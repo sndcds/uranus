@@ -8,13 +8,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	"github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Creates a venue belonging to the specified organization.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires UserPermAddVenue for the specified organization.
+
 func (h *ApiHandler) AdminCreateVenue(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-create-venue")
+	apiRequest := api_utils.NewRequest(gc, "admin-create-venue")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -23,7 +30,7 @@ func (h *ApiHandler) AdminCreateVenue(gc *gin.Context) {
 		VenueName string `json:"venue_name" binding:"required"`
 		Scope     string `json:"scope" binding:"required"`
 	}
-	payload, ok := grains_api.DecodeJSONBody[IncomingPayload](gc, apiRequest)
+	payload, ok := api_utils.DecodeJSONBody[IncomingPayload](gc, apiRequest)
 	if !ok {
 		apiRequest.InvalidJSONInput()
 		return
@@ -41,18 +48,17 @@ func (h *ApiHandler) AdminCreateVenue(gc *gin.Context) {
 		return
 	}
 
-	apiRequest.Metadata["org_uuid"] = payload.OrgUuid
-	apiRequest.Metadata["venue_name"] = venueName
+	apiRequest.SetMeta("org_uuid", payload.OrgUuid)
+	apiRequest.SetMeta("venue_name", venueName)
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		txErr := h.CheckAllOrgPermissionsTx(
-			gc, tx, userUuid, payload.OrgUuid,
-			app.UserPermAddVenue)
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, payload.OrgUuid, app.UserPermAddVenue)
 		if txErr != nil {
 			return txErr
 		}
 
-		venueUuid, err := grains_uuid.Uuidv7String()
+		venueUuid, err := uuid7_utils.Uuidv7String()
 		if err != nil {
 			return &ApiTxError{
 				Code: http.StatusInternalServerError,
@@ -71,11 +77,12 @@ func (h *ApiHandler) AdminCreateVenue(gc *gin.Context) {
 				Err:  errors.New("Internal server error"),
 			}
 		}
-		apiRequest.Metadata["venue_uuid"] = venueUuid
+		apiRequest.SetMeta("venue_uuid", venueUuid)
 		return nil
 	})
 
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

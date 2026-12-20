@@ -7,11 +7,20 @@ import (
 	"path/filepath"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// Purpose: Deletes all avatar image files associated with the authenticated user
+// from the configured profile image directory.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires an authenticated user.
+//   - Only deletes avatar files matching the authenticated user's UUID.
+
 func (h *ApiHandler) AdminDeleteUserAvatar(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "delete-user-avatar")
+	apiRequest := api_utils.NewRequest(gc, "admin-delete-user-avatar")
 	userUuid := h.userUuid(gc)
 
 	profileImageDir := h.Config.ProfileImageDir

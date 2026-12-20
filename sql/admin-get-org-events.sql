@@ -33,10 +33,10 @@ SELECT
     TO_CHAR(ed.end_date, 'YYYY-MM-DD') AS end_date,
     TO_CHAR(ed.end_time, 'HH24:MI') AS end_time,
 
-    COALESCE((uol.permissions & (1<<25)) <> 0, FALSE) AS can_edit_event,
-    COALESCE((uol.permissions & (1<<26)) <> 0, FALSE) AS can_delete_event,
-    COALESCE((uol.permissions & (1<<27)) <> 0, FALSE) AS can_release_event,
-    COALESCE((uol.permissions & (1<<28)) <> 0, FALSE) AS can_view_event_insights,
+    COALESCE((oml.permissions & (1<<25)) <> 0, FALSE) AS can_edit_event,
+    COALESCE((oml.permissions & (1<<26)) <> 0, FALSE) AS can_delete_event,
+    COALESCE((oml.permissions & (1<<27)) <> 0, FALSE) AS can_release_event,
+    COALESCE((oml.permissions & (1<<28)) <> 0, FALSE) AS can_view_event_insights,
 
     COUNT(ed.uuid) OVER (PARTITION BY e.uuid) AS series_total,
 
@@ -60,17 +60,37 @@ SELECT
     COALESCE(e.languages, '{}') AS languages,
     CHAR_LENGTH(BTRIM(COALESCE(e.description, ''), E' \t\n\r\f')) AS description_length,
     CHAR_LENGTH(BTRIM(COALESCE(e.summary, ''), E' \t\n\r\f')) AS summary_length,
-    (SELECT COUNT(DISTINCT pi.uuid)
-     FROM {{schema}}.pluto_image_link pil
-     JOIN {{schema}}.pluto_image pi ON pi.uuid = pil.pluto_image_uuid
-     WHERE pil.context = 'event' AND pil.context_uuid = e.uuid) AS image_count,
+
+    (
+        SELECT COUNT(DISTINCT pi.uuid)
+        FROM {{schema}}.pluto_image_link pil
+        JOIN {{schema}}.pluto_image pi
+            ON pi.uuid = pil.pluto_image_uuid
+        WHERE pil.context = 'event'
+            AND pil.context_uuid = e.uuid
+    ) AS image_count,
+
     COALESCE(CARDINALITY(e.tags), 0) AS tag_count,
-    (SELECT COUNT(*) FROM {{schema}}.event_link el
-     WHERE el.event_uuid = e.uuid AND NULLIF(BTRIM(el.url), '') IS NOT NULL) AS link_count,
-    COALESCE(NULLIF(BTRIM(e.registration_link), ''), NULLIF(BTRIM(e.registration_email), ''),
-             NULLIF(BTRIM(e.registration_phone), '')) IS NOT NULL
+
+    (
+        SELECT COUNT(*)
+        FROM {{schema}}.event_link el
+        WHERE el.event_uuid = e.uuid
+            AND NULLIF(BTRIM(el.url), '') IS NOT NULL
+    ) AS link_count,
+
+    COALESCE(
+        NULLIF(BTRIM(e.registration_link), ''),
+        NULLIF(BTRIM(e.registration_email), ''),
+        NULLIF(BTRIM(e.registration_phone), '')
+    ) IS NOT NULL
         OR e.registration_deadline IS NOT NULL AS has_registration,
-    COALESCE(NULLIF(BTRIM(ed.ticket_link), ''), NULLIF(BTRIM(e.ticket_link), '')) IS NOT NULL AS has_ticket,
+
+    COALESCE(
+        NULLIF(BTRIM(ed.ticket_link), ''),
+        NULLIF(BTRIM(e.ticket_link), '')
+    ) IS NOT NULL AS has_ticket,
+
     COALESCE(e.ticket_flags::text[], '{}') AS ticket_flags,
     e.price_type, e.min_price, e.max_price, e.currency,
     COALESCE(ed.all_day, FALSE) AS all_day
@@ -80,13 +100,14 @@ FROM {{schema}}.event e
 LEFT JOIN {{schema}}.event_date ed
     ON ed.event_uuid = e.uuid
 
-JOIN {{schema}}.user_organization_link uol
-    ON uol.org_uuid = e.org_uuid
-        AND uol.user_uuid = $1::uuid
-        AND (
-            (uol.permissions & (1 << 25)) <> 0
-            OR (uol.permissions & (1 << 28)) <> 0
-        )
+JOIN {{schema}}.organization_member_link oml
+    ON oml.org_uuid = e.org_uuid
+    AND oml.user_uuid = $1::uuid
+    AND oml.has_joined = TRUE
+    AND (
+        (oml.permissions & (1 << 25)) <> 0
+        OR (oml.permissions & (1 << 28)) <> 0
+    )
 
 LEFT JOIN {{schema}}.organization o
     ON o.uuid = e.org_uuid
@@ -105,6 +126,7 @@ LEFT JOIN LATERAL(
         ),
         '[]'::jsonb
     ) AS event_types
+
     FROM (
         SELECT DISTINCT
             etl.type_id,
@@ -114,11 +136,11 @@ LEFT JOIN LATERAL(
     ) event_type
 ) et_data ON TRUE
 
-
 LEFT JOIN LATERAL(
     SELECT
         pil.pluto_image_uuid AS uuid,
         format('{{base_api_url}}/api/image/%s', pil.pluto_image_uuid::text) AS url
+
     FROM {{schema}}.pluto_image_link pil
     WHERE pil.context = 'event'
         AND pil.context_uuid = e.uuid

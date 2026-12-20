@@ -1,70 +1,67 @@
 # Uranus
 
-**Uranus** is a flexible, open-source event management platform designed to organize, schedule, and promote cultural activities. It empowers non-profits and grassroots organizations to manage events, venues, and organizers in a structured way, providing accessible, high-quality data via a robust API.
+Uranus is an open-source platform for building and maintaining a high-quality, structured database of cultural organisations, venues, spaces and events.
 
-# Key Features
+Its purpose is to provide reliable, consistent and reusable information that cultural organisations can maintain as a single source of truth. This includes not only basic information about organisations and places, but also practical visitor information, accessibility details and event data. The Uranus API makes this information available to websites, applications and other services.
+It provides a structured data model and a REST API for creating, managing and accessing this information.
 
-- **Structured Event Data** – Organize events, venues, and spaces with detailed metadata, including accessibility info and geospatial data for precise location mapping and spatial queries.
-- **Flexible API** – Access and integrate event data via standardized HTTP endpoints.
-- **Support for Nonprofits** – Tailored for smaller cultural and civic organizations that need digital infrastructure.
-- **Inclusive Values** – Supports diversity, minority representation, gender equality, and sustainability.
-- **Open Source** – Reuse, modify, and redistribute freely under a permissive license.
+## Components
 
-
-# Building Blocks
-
-- **Uranus API Server** – Go-based backend for fast and scalable data access.
-- **PostgreSQL + PostGIS** – Database with spatial support for accurate venue and event mapping.
-- **Pluto Image Server** – Integrated image handling for events, venues, spaces and organizations.
+- **Uranus API** – Go-based backend providing the application logic and REST API.
+- **PostgreSQL / PostGIS** – Database for structured and geographic data.
+- **Pluto** – Image server for managing images associated with events, venues, spaces and organizations.
+- **Uranus Dashboard** – Vue-based web application for managing Uranus data.
 
 
-# Getting Started
+## Start Service
 
-1. Clone the repository for the Vue3 frontend:
-   ```bash
-   git clone git@github.com:sndcds/uranus-dashboard.git
-   ```
+```bash
+go run uranus-api.go -config config.json
+```
 
-2. Clone the repository for the Go backend:
-	```bash
-	git clone clone git@github.com:sndcds/uranus.git
-   ```
+## Testing API Endpoints
 
-3.	Follow setup instructions in the documentation to run the API server and database.
+API endpoints can be tested directly using `curl`.
+
+Public endpoints can generally be accessed without authentication. Admin endpoints require a valid access token, which must be included in the `Authorization` header using the Bearer token format.
+
+The HTTP method (GET, POST, PUT, DELETE, etc.), endpoint URL and required parameters depend on the individual endpoint.
+
+**Example: Calling an admin endpoint**
+
+```bash
+curl -X GET http://localhost:9090/api/admin/user/choosable-orgs \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+**Example: Sending parameters as a JSON request body**
+
+For endpoints that accept parameters in a JSON request body, use `-H "Content-Type: application/json"` and `-d` to provide the JSON data:
+
+```bash
+curl -X POST http://localhost:9090/api/events/filter \
+  -H "Content-Type: application/json" \
+  -d '{
+    "search": "Flensburg",
+    "limit": 10
+  }'
+```
+
+The examples use an admin endpoint and a POST request, respectively. Replace the URLs, HTTP methods and parameters with those required by the endpoint you want to test. Public endpoints may not require the `Authorization` header.
 
 
-# API Documentation
+## Example Application
 
-The combined OpenAPI 3.0.3 specification is available in
-[`openapi/oas3-combined.yaml`](openapi/oas3-combined.yaml). It includes all
-22 endpoints documented in the individual OpenAPI files and preserves their
-response definitions and examples, including endpoint-specific error responses.
-Schemas with repeated names have endpoint-specific prefixes to keep their
-original definitions distinct. The individual specifications remain available
-in `openapi/`.
+[kulturbytes](https://kulturbytes.de) is an example of a frontend application built on the Uranus API. It provides an interface for browsing and discovering events, venues and cultural organizations.
 
-A German [developer overview of event endpoints and lookups](docs/event-endpoints-und-lookups.md)
-maps event fields to their lookup endpoints and describes filters, pagination,
-and known documentation gaps.
+It demonstrates how Uranus data can be used to build independent applications for browsing and presenting cultural information.
 
-[Social rendering and preview (Part 4)](docs/social-preview.md) documents the
-admin preview endpoint, platform policies, architecture and tests.
+## Repositories
 
+- [Uranus](https://github.com/sndcds/uranus) – API backend
+- [Uranus Dashboard](https://github.com/sndcds/uranus-dashboard) – Management interface
+- [Uranus Docs](https://github.com/sndcds/uranus-docs) – Documentation
 
-[Social publication history and recovery (Part 6)](docs/social-publications.md) documents
-rendered snapshots, fingerprint idempotency, immutable attempt history and manual
-reconciliation of uncertain outcomes.
+## Documentation
 
-[Social scheduling and worker (Part 7)](docs/social-scheduling.md) documents
-asynchronous manual publishing, schedule/cancel actions, multi-worker claims,
-execution-time rendering and systemd resource controls.
-
-# Contributing
-
-We welcome contributions, feedback, and feature requests! You can:
-
-- Report bugs
-- Suggest new features
-- Fork and extend the code for your own needs
-
-Join the community and help us build a better platform for cultural and civic event management.
+The documentation is maintained in the [uranus-docs](https://github.com/sndcds/uranus-docs) repository.

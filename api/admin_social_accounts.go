@@ -10,11 +10,13 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
+
+// TODO: Docs
 
 // RegisterSocialAccountRoutes uses the existing JWT-protected admin group.
 func (h *ApiHandler) RegisterSocialAccountRoutes(admin *gin.RouterGroup) {
@@ -83,10 +85,10 @@ func (p *socialAccountInput) validate(create bool) string {
 	return ""
 }
 
-func decodeSocialAccount(gc *gin.Context, req *grains_api.Request, create bool) *socialAccountInput {
+func decodeSocialAccount(gc *gin.Context, req *api_utils.Request, create bool) *socialAccountInput {
 	var payload *socialAccountInput
 	// Do not use DecodeJSONBody: some decoder errors include submitted values.
-	if err := grains_api.BindJSONStrict(gc, &payload); err != nil || payload == nil {
+	if err := api_utils.BindJSONStrict(gc, &payload); err != nil || payload == nil {
 		req.PayloadError()
 		return nil
 	}
@@ -135,7 +137,7 @@ func socialAccountDBError(err error) *ApiTxError {
 	return &ApiTxError{Code: http.StatusInternalServerError, Message: "internal server error"}
 }
 
-func socialAccountRespondError(req *grains_api.Request, err *ApiTxError) {
+func socialAccountRespondError(req *api_utils.Request, err *ApiTxError) {
 	// Also sanitize Begin/Commit errors from WithTransaction and permission errors.
 	if err.Code >= http.StatusInternalServerError {
 		req.InternalServerError()
@@ -144,22 +146,22 @@ func socialAccountRespondError(req *grains_api.Request, err *ApiTxError) {
 	}
 }
 
-func socialAccountUuid(gc *gin.Context, req *grains_api.Request) (string, bool) {
-	id := gc.Param("uuid")
-	if !app.ValidUuid(id) {
-		req.Error(http.StatusBadRequest, "uuid must be a valid UUID")
+func socialAccountUuid(gc *gin.Context, req *api_utils.Request) (string, bool) {
+	uuid := gc.Param("uuid")
+	if !app.ValidUuid(uuid) {
+		req.Error(http.StatusBadRequest, "parameter uuid is invalid")
 		return "", false
 	}
-	return id, true
+	return uuid, true
 }
 
 func (h *ApiHandler) AdminCreateSocialAccount(gc *gin.Context) {
-	req := grains_api.NewRequest(gc, "admin-create-social-account")
+	req := api_utils.NewRequest(gc, "admin-create-social-account")
 	p := decodeSocialAccount(gc, req, true)
 	if p == nil {
 		return
 	}
-	id, err := grains_uuid.Uuidv7String()
+	id, err := uuid7_utils.Uuidv7String()
 	if err != nil {
 		req.InternalServerError()
 		return
@@ -195,7 +197,7 @@ func (h *ApiHandler) AdminCreateSocialAccount(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminGetSocialAccounts(gc *gin.Context) {
-	req := grains_api.NewRequest(gc, "admin-get-social-accounts")
+	req := api_utils.NewRequest(gc, "admin-get-social-accounts")
 	org, filtered := gc.GetQuery("org_uuid")
 
 	if filtered && !app.ValidUuid(org) {
@@ -203,13 +205,21 @@ func (h *ApiHandler) AdminGetSocialAccounts(gc *gin.Context) {
 		return
 	}
 	// EXISTS prevents duplicate results when multiple organization links exist.
-	query := fmt.Sprintf(`SELECT %s FROM %s.social_account a
-		WHERE EXISTS (SELECT 1 FROM %s.user_organization_link l
-			JOIN %s.organization_member_link m
-				ON m.org_uuid = l.org_uuid AND m.user_uuid = l.user_uuid AND m.has_joined = true
-			WHERE l.org_uuid = a.org_uuid AND l.user_uuid = $1
-			AND (l.permissions & $2) = $2)`, socialAccountColumns, h.DbSchema, h.DbSchema, h.DbSchema)
-
+	query := fmt.Sprintf(`
+    	SELECT %s
+    	FROM %s.social_account a
+    	WHERE EXISTS (
+        	SELECT 1
+        	FROM %s.organization_member_link m
+        	WHERE m.org_uuid = a.org_uuid
+          		AND m.user_uuid = $1
+          		AND m.has_joined = TRUE
+          		AND (m.permissions & $2) = $2
+    	)`,
+		socialAccountColumns,
+		h.DbSchema,
+		h.DbSchema,
+	)
 	args := []any{h.userUuid(gc), int64(app.UserPermEditOrg)}
 	if filtered {
 		query += " AND a.org_uuid = $3"
@@ -252,7 +262,7 @@ func (h *ApiHandler) socialAccountPermission(gc *gin.Context, tx pgx.Tx, id stri
 }
 
 func (h *ApiHandler) AdminGetSocialAccount(gc *gin.Context) {
-	req := grains_api.NewRequest(gc, "admin-get-social-account")
+	req := api_utils.NewRequest(gc, "admin-get-social-account")
 	id, ok := socialAccountUuid(gc, req)
 	if !ok {
 		return
@@ -279,7 +289,7 @@ func (h *ApiHandler) AdminGetSocialAccount(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminUpdateSocialAccount(gc *gin.Context) {
-	req := grains_api.NewRequest(gc, "admin-update-social-account")
+	req := api_utils.NewRequest(gc, "admin-update-social-account")
 	id, ok := socialAccountUuid(gc, req)
 	if !ok {
 		return
@@ -330,7 +340,7 @@ func (h *ApiHandler) AdminUpdateSocialAccount(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminDeleteSocialAccount(gc *gin.Context) {
-	req := grains_api.NewRequest(gc, "admin-delete-social-account")
+	req := api_utils.NewRequest(gc, "admin-delete-social-account")
 	id, ok := socialAccountUuid(gc, req)
 	if !ok {
 		return

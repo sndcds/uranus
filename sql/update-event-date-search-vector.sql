@@ -1,4 +1,5 @@
 UPDATE {{schema}}.event_date_projection edp
+
 SET search_vector =
     setweight(
         to_tsvector(
@@ -12,6 +13,8 @@ SET search_vector =
             ),
             'A'
         )
+
 FROM {{schema}}.event_projection ep
+
 WHERE ep.event_uuid = edp.event_uuid
     AND edp.event_date_uuid = ANY($1::uuid[])

@@ -1,4 +1,5 @@
 UPDATE {{schema}}.event_date
+
 SET
     release_status = $3,
     venue_uuid = $4::uuid,
@@ -11,5 +12,6 @@ SET
     duration = $11,
     all_day = COALESCE($12, all_day),
     modified_by = $13::uuid
+
 WHERE uuid = $1::uuid
     AND event_uuid = $2::uuid

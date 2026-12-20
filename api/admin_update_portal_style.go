@@ -6,16 +6,17 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdatePortalStyle(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-portal-style")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-portal-style")
 	ctx := gc.Request.Context()
 
-	portalUuid := gc.Param("portalUuid")
-	if portalUuid == "" {
-		apiRequest.Required("portalUuid is required")
+	portalUuid, ok := apiRequest.RequiredParam(gc, "portalUuid")
+	if !ok {
 		return
 	}
 

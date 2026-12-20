@@ -7,13 +7,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminPublishSocialPost(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-publish-social-post")
+	apiRequest := api_utils.NewRequest(gc, "admin-publish-social-post")
 	ctx := gc.Request.Context()
 	if !app.ValidUuid(h.userUuid(gc)) {
 		apiRequest.Error(http.StatusUnauthorized, "authentication required")

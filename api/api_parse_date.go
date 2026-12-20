@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TODO: Docs
+
 // ParseSqlDate validates and parses a date string in YYYY-MM-DD format.
 // Returns a pointer to time.Time if valid, or an error if invalid.
 // Returns nil if the input is empty.
@@ -24,6 +26,8 @@ func ParseSqlDateString(dateStr string) (*time.Time, error) {
 
 	return &t, nil
 }
+
+// TODO: Docs
 
 // ParseSqlTime validates and parses a time string in HH:MM or HH:MM:SS format.
 // Returns a pointer to time.Time (date part is zeroed) or an error if invalid.

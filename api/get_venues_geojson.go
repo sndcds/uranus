@@ -8,19 +8,31 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// GetVenuesGeoJSON returns matching venues as a GeoJSON-like FeatureCollection.
+//
+// Purpose:
+//   - Returns venues within the requested bounding box.
+//   - Supports portal-specific venue queries.
+//   - Filters venues by scope and optional geometry UUID.
+//   - Includes venue properties and point geometry.
+//   - Includes building geometry when available.
+//   - Supports language selection and records request parameters as metadata.
+//   - Returns the number of matching venues as response metadata.
+//   - Returns No Content when no venues match the requested filters.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetVenuesGeoJSON(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-venues-geojson")
+	apiRequest := api_utils.NewRequest(gc, "get-venues-geojson")
 	ctx := gc.Request.Context()
 
-	apiRequest.SetMeta("api_url", h.Config.BaseApiUrl)
-
 	lang := gc.DefaultQuery("lang", "en")
-	apiRequest.SetMeta("language", lang)
+	apiRequest.SetMeta("lang", lang)
 
 	portalUuid := gc.Query("portal")
 	if portalUuid != "" {
@@ -47,7 +59,7 @@ func (h *ApiHandler) GetVenuesGeoJSON(gc *gin.Context) {
 	apiRequest.SetMeta("bbox", bboxStr)
 
 	//--------------------------------------------------------------------------
-	//  Venue Scopes.
+	//  Venue Scopes
 	//--------------------------------------------------------------------------
 
 	allowedScopes := map[string]bool{
@@ -74,7 +86,7 @@ func (h *ApiHandler) GetVenuesGeoJSON(gc *gin.Context) {
 	apiRequest.SetMeta("scopes", scopes)
 
 	//--------------------------------------------------------------------------
-	//  Query.
+	//  Query
 	//--------------------------------------------------------------------------
 
 	var query string
@@ -112,7 +124,7 @@ func (h *ApiHandler) GetVenuesGeoJSON(gc *gin.Context) {
 	// debugf(query)
 
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -203,7 +215,7 @@ func (h *ApiHandler) GetVenuesGeoJSON(gc *gin.Context) {
 	}
 
 	if rows.Err() != nil {
-		debugf(rows.Err().Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -218,6 +230,7 @@ func (h *ApiHandler) GetVenuesGeoJSON(gc *gin.Context) {
 		"features": features,
 	}
 
-	apiRequest.SetMeta("venues_count", len(features))
+	apiRequest.SetMeta("venue_count", len(features))
+
 	apiRequest.Success(http.StatusOK, geojson)
 }

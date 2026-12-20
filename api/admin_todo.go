@@ -8,12 +8,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUserGetTodos(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-user-todos")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-user-todos")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -61,7 +63,7 @@ func (h *ApiHandler) AdminUserGetTodos(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminGetTodo(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-user-todo")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-user-todo")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -95,7 +97,7 @@ func (h *ApiHandler) AdminGetTodo(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminUpsertTodo(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "upsert-user-todo")
+	apiRequest := api_utils.NewRequest(gc, "upsert-user-todo")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -223,7 +225,7 @@ func (h *ApiHandler) AdminUpsertTodo(gc *gin.Context) {
 }
 
 func (h *ApiHandler) AdminDeleteTodo(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "delete-todo")
+	apiRequest := api_utils.NewRequest(gc, "delete-todo")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 

@@ -11,7 +11,7 @@ import (
 	"github.com/sndcds/uranus/service"
 )
 
-// TODO: Review code
+// TODO: Docs
 
 type ApiHandler struct {
 	Config           *app.Config
@@ -86,6 +86,7 @@ func NewApiTxError(code int, msg string, args ...any) *ApiTxError {
 }
 
 // Specialized helpers
+
 func ApiErrForbidden(msg string, args ...any) *ApiTxError {
 	if msg == "" {
 		msg = "insufficient permissions"

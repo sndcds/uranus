@@ -11,11 +11,13 @@ import (
 	"github.com/chai2010/webp"
 	"github.com/gin-gonic/gin"
 	"github.com/nfnt/resize"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUploadUserAvatar(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "ulpoad-user-avatar")
+	apiRequest := api_utils.NewRequest(gc, "ulpoad-user-avatar")
 	userUuid := h.userUuid(gc)
 
 	profileImageDir := h.Config.ProfileImageDir

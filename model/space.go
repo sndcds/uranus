@@ -13,3 +13,8 @@ type Space struct {
 	AccessibilityFlags   *string  `json:"accessibility_flags"`
 	AccessibilitySummary *string  `json:"accessibility_summary"`
 }
+
+type ChoosableSpaceInfo struct {
+	Uuid string `json:"uuid"`
+	Name string `json:"name"`
+}

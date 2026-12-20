@@ -7,6 +7,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// TODO: Docs
+
 func GetVenueEventDateCountTx(
 	h *ApiHandler,
 	gc *gin.Context,

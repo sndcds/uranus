@@ -6,27 +6,26 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// PermissionNote: User must be authenticated.
+// TODO: Docs
+
+// Permission note: User must be authenticated.
 // The endpoint returns venue details only if the authenticated user
 // is linked to the venue (via the SQL query).
-// PermissionChecks: Already enforced in SQL; no additional checks needed in Go.
+// Permission checks: Already enforced in SQL; no additional checks needed in Go.
 // Verified: 2026-01-12, Roald
 
 func (h *ApiHandler) AdminGetVenue(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-venue")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-venue")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	venueUuid := gc.Param("venueUuid")
-	if venueUuid == "" {
-		apiRequest.Required("venueUuid is required")
-		return
-	}
+	venueUuid, ok := apiRequest.RequiredParam(gc, "venueUuid")
+	if !ok { return }
 
 	var venue model.Venue
 	var imagesRaw []byte

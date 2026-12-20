@@ -13,6 +13,7 @@ INSERT INTO {{schema}}.event_projection (
     space_accessibility_flags, space_description,
     created_at, modified_at
 )
+
 SELECT DISTINCT ON (e.uuid)
     e.uuid,
     e.org_uuid,
@@ -82,22 +83,34 @@ SELECT DISTINCT ON (e.uuid)
     NOW()
 
 FROM {{schema}}.event e
-    LEFT JOIN {{schema}}.organization o ON o.uuid = e.org_uuid
-    LEFT JOIN {{schema}}.venue v ON v.uuid = e.venue_uuid
-    LEFT JOIN {{schema}}.space s ON s.uuid = e.space_uuid
-    JOIN {{schema}}.event_date ed ON ed.event_uuid = e.uuid
+
+LEFT JOIN {{schema}}.organization o
+    ON o.uuid = e.org_uuid
+
+LEFT JOIN {{schema}}.venue v
+    ON v.uuid = e.venue_uuid
+
+LEFT JOIN {{schema}}.space s
+    ON s.uuid = e.space_uuid
+
+JOIN {{schema}}.event_date ed
+    ON ed.event_uuid = e.uuid
 
 -- Fetch main image
 LEFT JOIN LATERAL(
     SELECT
         pil.pluto_image_uuid,
         COALESCE(pi.ai_label, 'none') AS ai_label
+
     FROM {{schema}}.pluto_image_link pil
+
     LEFT JOIN {{schema}}.pluto_image pi
         ON pi.uuid = pil.pluto_image_uuid
+
     WHERE pil.context = 'event'
         AND pil.context_uuid = e.uuid
         AND pil.identifier = 'main'
+
     LIMIT 1
 ) main_image ON TRUE
 

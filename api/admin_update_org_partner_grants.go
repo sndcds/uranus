@@ -5,27 +5,23 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateOrgPartnerGrants(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-org-partner-list")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-org-partner-list")
 	ctx := gc.Request.Context()
 
 	// TODO: Check permissions: canEditPartnerRights
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
-		return
-	}
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok { return }
 
-	partnerUuid := gc.Param("partnerUuid")
-	if partnerUuid == "" {
-		apiRequest.Required("partnerUuid is required")
-		return
-	}
+	partnerUuid, ok := apiRequest.RequiredParam(gc, "partnerUuid")
+	if !ok { return }
 
 	type Payload struct {
 		CanChooseVenue    bool `json:"can_choose_venue"`

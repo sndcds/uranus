@@ -36,13 +36,17 @@ SELECT
     e.logo_mode
 
 FROM {{schema}}.event e
-JOIN {{schema}}.organization o ON o.uuid = e.org_uuid
+
+JOIN {{schema}}.organization o
+    ON o.uuid = e.org_uuid
 
 -- Venue (fallback logic if event has venue_uuid)
-LEFT JOIN {{schema}}.venue v ON v.uuid = e.venue_uuid
+LEFT JOIN {{schema}}.venue v
+    ON v.uuid = e.venue_uuid
 
 -- Space (fallback logic if event has space_uuid)
-LEFT JOIN {{schema}}.space s ON s.uuid = e.space_uuid
+LEFT JOIN {{schema}}.space s
+    ON s.uuid = e.space_uuid
 
 -- Images
 LEFT JOIN LATERAL(
@@ -66,15 +70,20 @@ LEFT JOIN LATERAL(
         ),
         '{}'::jsonb
     ) AS images
+
     FROM {{schema}}.pluto_image_link pil
+
     JOIN {{schema}}.pluto_image pi
         ON pi.uuid = pil.pluto_image_uuid
+
     LEFT JOIN {{schema}}.license_i18n lic
         ON lic.key = pi.license
-            AND lic.iso_639_1 = $2
+        AND lic.iso_639_1 = $2
+
     LEFT JOIN {{schema}}.license_i18n lic_fallback
         ON lic_fallback.key = 'all-rights-reserved'
-            AND lic_fallback.iso_639_1 = $2
+        AND lic_fallback.iso_639_1 = $2
+
     WHERE pil.context = 'event'
         AND pil.context_uuid = e.uuid
         AND pil.identifier = ANY(
@@ -97,12 +106,15 @@ LEFT JOIN LATERAL(
             ),
         '{}'::jsonb
         ) AS org_logos
+
     FROM {{schema}}.pluto_image_link pil
+
     JOIN {{schema}}.pluto_image pi
-    ON pi.uuid = pil.pluto_image_uuid
+        ON pi.uuid = pil.pluto_image_uuid
+
     WHERE pil.context = 'organization'
-    AND pil.context_uuid = o.uuid
-    AND pil.identifier = ANY(ARRAY['main_logo', 'dark_theme_logo', 'light_theme_logo'])
+        AND pil.context_uuid = o.uuid
+        AND pil.identifier = ANY(ARRAY['main_logo', 'dark_theme_logo', 'light_theme_logo'])
 ) org_logos ON TRUE
 
 -- Event types
@@ -115,13 +127,17 @@ LEFT JOIN LATERAL(
             'genre_name', gt.name
         )), '[]'::jsonb
     ) AS event_types
+
     FROM {{schema}}.event_type_link etl
+
     JOIN {{schema}}.event_type et
         ON et.type_id = etl.type_id
-            AND et.iso_639_1 = $2
+        AND et.iso_639_1 = $2
+
     LEFT JOIN {{schema}}.genre_type gt
         ON gt.genre_id = etl.genre_id
-            AND gt.iso_639_1 = $2
+        AND gt.iso_639_1 = $2
+
     WHERE etl.event_uuid = $1::uuid
 ) et_data ON TRUE
 
@@ -134,9 +150,12 @@ LEFT JOIN LATERAL(
             'url', eu.url
         )
     ) AS event_links
+
     FROM {{schema}}.event_link eu
+
     WHERE eu.event_uuid = e.uuid
 ) link_data ON TRUE
 
 WHERE e.uuid = $1::uuid
+
 AND e.release_status = ANY($3)

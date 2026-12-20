@@ -8,10 +8,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/model"
 )
 
-type participationInfoReq struct {
+type participationInfoPayload struct {
 	ParticipationInfo *string              `json:"participation_info"`
 	MeetingPoint      *string              `json:"meeting_point"`
 	MinAge            *int                 `json:"min_age"`
@@ -25,18 +26,20 @@ type participationInfoReq struct {
 	OccasionTypeID    *int                 `json:"occasion_type_id"`
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateEventParticipationInfos(gc *gin.Context) {
+	apiRequest := api_utils.NewRequest(gc, "admin-update-event-participation-infos")
 	ctx := gc.Request.Context()
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": "event Id is required"})
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
 
-	var req participationInfoReq
-	if err := gc.ShouldBindJSON(&req); err != nil {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	var payload participationInfoPayload
+	if err := gc.ShouldBindJSON(&payload); err != nil {
+		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -46,51 +49,51 @@ func (h *ApiHandler) AdminUpdateEventParticipationInfos(gc *gin.Context) {
 	argIndex := 2
 
 	setClauses = append(setClauses, fmt.Sprintf("participation_info = $%d", argIndex))
-	args = append(args, req.ParticipationInfo)
+	args = append(args, payload.ParticipationInfo)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("meeting_point = $%d", argIndex))
-	args = append(args, req.MeetingPoint)
+	args = append(args, payload.MeetingPoint)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("min_age = $%d", argIndex))
-	args = append(args, req.MinAge)
+	args = append(args, payload.MinAge)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("max_age = $%d", argIndex))
-	args = append(args, req.MaxAge)
+	args = append(args, payload.MaxAge)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("max_attendees = $%d", argIndex))
-	args = append(args, req.MaxAttendees)
+	args = append(args, payload.MaxAttendees)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("price_type = $%d", argIndex))
-	args = append(args, req.PriceType)
+	args = append(args, payload.PriceType)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("min_price = $%d", argIndex))
-	args = append(args, req.MinPrice)
+	args = append(args, payload.MinPrice)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("max_price = $%d", argIndex))
-	args = append(args, req.MaxPrice)
+	args = append(args, payload.MaxPrice)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("currency = $%d", argIndex))
-	args = append(args, req.Currency)
+	args = append(args, payload.Currency)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("ticket_flags = $%d", argIndex))
-	args = append(args, req.TicketFlags)
+	args = append(args, payload.TicketFlags)
 	argIndex++
 
 	setClauses = append(setClauses, fmt.Sprintf("occasion_type_id = $%d", argIndex))
-	args = append(args, req.OccasionTypeID)
+	args = append(args, payload.OccasionTypeID)
 	argIndex++
 
 	if len(setClauses) == 0 {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": "no fields to update"})
+		apiRequest.Error(http.StatusBadRequest, "no fields to update")
 		return
 	}
 
@@ -127,13 +130,12 @@ func (h *ApiHandler) AdminUpdateEventParticipationInfos(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		gc.JSON(txErr.Code, gin.H{"error": txErr.Error()})
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
+		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
 
-	gc.JSON(http.StatusOK, gin.H{
-		"message":    "event participation info updated",
-		"event_uuid": eventUuid,
-		"updated":    setClauses,
-	})
+	apiRequest.SetMeta("event_uuid", eventUuid)
+	apiRequest.SetMeta("updated", setClauses)
+	apiRequest.SuccessNoData(http.StatusOK, "event participation info updated successfully")
 }

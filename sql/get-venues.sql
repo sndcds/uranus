@@ -73,7 +73,9 @@ LEFT JOIN (
     ) AS photos
 
     FROM {{schema}}.pluto_image_link
+
     WHERE context = 'venue'
+
     GROUP BY context_uuid
 ) images
     ON images.context_uuid = v.uuid
@@ -81,7 +83,6 @@ LEFT JOIN (
 WHERE TRUE
     {{conditions}}
 
-ORDER BY
-    v.name
+ORDER BY v.name
 
 {{limit}}

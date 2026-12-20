@@ -6,12 +6,21 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	"github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Checks whether an event date is included in a specified favorite list.
+
+// Status: Inactive
+// Tested: Not yet
+// Permission checks: Requires the authenticated user to have UserPermAddToFavoriteList
+// for the specified organization. Enforced by CheckAllOrgPermissionsTx.
+
+// TODO: Verify whether EventUuid is needed; it is currently not used in the SQL query.
+
 func (h *ApiHandler) AdminCheckFavoriteListEventDate(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-check-favorite-list-event-date")
+	apiRequest := api_utils.NewRequest(gc, "admin-check-favorite-list-event-date")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -22,31 +31,18 @@ func (h *ApiHandler) AdminCheckFavoriteListEventDate(gc *gin.Context) {
 		EventDateUuid    *string `json:"event_date_uuid"`
 	}
 
-	payload, ok := grains_api.DecodeJSONBody[Payload](gc, apiRequest)
+	payload, ok := api_utils.DecodeJSONBody[Payload](gc, apiRequest)
 	if !ok {
 		apiRequest.PayloadError()
 		return
 	}
 
-	debugf("OrgUuid: %s", payload.OrgUuid)
-	debugf("FavoriteListUuid: %s", payload.FavoriteListUuid)
-	debugf("EventUuid: %s", payload.EventUuid)
-	if payload.EventDateUuid != nil {
-		debugf("EventDateUuid: %s", *payload.EventDateUuid)
-	}
-
 	var favoriteStatus bool
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		txErr := h.CheckAllOrgPermissionsTx(
-			gc,
-			tx,
-			userUuid,
-			payload.OrgUuid,
-			app.UserPermAddToFavoriteList,
-		)
+		txErr := h.CheckOrgPermissionTx(
+			gc, tx, userUuid, payload.OrgUuid, app.UserPermAddToFavoriteList)
 		if txErr != nil {
-			debugf(txErr.Error())
 			return txErr
 		}
 
@@ -55,10 +51,10 @@ func (h *ApiHandler) AdminCheckFavoriteListEventDate(gc *gin.Context) {
 				SELECT 1
 				FROM %s.favorite
 				WHERE list_uuid = $1::uuid
-				  AND context = $2
-				  AND context_uuid = $3::uuid
-			)
-		`, h.DbSchema)
+					AND context = $2
+					AND context_uuid = $3::uuid
+			)`,
+			h.DbSchema)
 
 		err := tx.QueryRow(
 			ctx,
@@ -79,11 +75,13 @@ func (h *ApiHandler) AdminCheckFavoriteListEventDate(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
 
-	apiRequest.Metadata["favorite_status"] = favoriteStatus
-	apiRequest.SuccessNoData(http.StatusOK, "favorite status successfully loaded")
+	apiRequest.SetMeta("favorite_status", favoriteStatus)
+	apiRequest.SuccessNoData(
+		http.StatusOK,
+		"favorite status successfully loaded")
 }

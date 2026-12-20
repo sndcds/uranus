@@ -1,10 +1,18 @@
 package app
 
 import (
+	"fmt"
+
 	"github.com/golang-jwt/jwt/v5"
 )
 
 // TODO: Review code
+
+func Debugf(format string, args ...any) {
+	if UranusInstance.Config.DebugLevel == 1 {
+		fmt.Printf("[Uranus API debug] "+format+"\n", args...)
+	}
+}
 
 // Claims struct for JWT
 type Claims struct {

@@ -1,21 +1,11 @@
 SELECT
-    COALESCE(
-        (
-            SELECT uvl.permissions
-            FROM {{schema}}.user_venue_link uvl
-            WHERE uvl.user_uuid = $1
-            AND uvl.venue_uuid = $2
-            LIMIT 1
-        ), 0
-    )
-    |
-    COALESCE(
-        (
-            SELECT uol.permissions
-            FROM {{schema}}.user_organization_link uol
-            JOIN {{schema}}.venue v ON v.org_uuid = uol.org_uuid
-            WHERE uol.user_uuid = $1
-            AND v.uuid = $2
-            LIMIT 1
-        ), 0
-    ) AS permissions
+    COALESCE(oml.permissions, 0) AS permissions
+
+FROM {{schema}}.venue v
+
+LEFT JOIN {{schema}}.organization_member_link oml
+    ON oml.org_uuid = v.org_uuid
+    AND oml.user_uuid = $1::uuid
+    AND oml.has_joined = TRUE
+
+WHERE v.uuid = $2::uuid

@@ -37,7 +37,6 @@ type Uranus struct {
 	SqlGetEventsProjectedWeek                  string
 	SqlGetEventsGeoJSON                        string
 	SqlGetPortal                               string
-	SqlGetPortal2                              string
 	SqlGetPortalGeometries                     string
 	SqlGetPortalGeometrySelect                 string
 	SqlPortalCondition                         string
@@ -63,11 +62,11 @@ type Uranus struct {
 	SqlAdminInsertEventDate                    string
 	SqlAdminGetPortal                          string
 	SqlAdminUpdateEventDate                    string
-	SqlEventTypeGenreLookup                    string
-	SqlChoosableOrgVenues                      string
-	SqlChoosableVenueSpaces                    string
-	SqlChoosableEventTypes                     string
-	SqlChoosableEventGenres                    string
+	SqlGetEventTypeGenreLookup                 string
+	SqlGetChoosableOrgVenues                   string
+	SqlGetChoosableVenueSpaces                 string
+	SqlGetChoosableEventTypes                  string
+	SqlGetChoosableEventGenres                 string
 	SqlGetVenues                               string
 	SqlGetVenuesSummary                        string
 	SqlGetVenuesGeoJSON                        string
@@ -85,17 +84,14 @@ type Uranus struct {
 	SqlAdminGetOrgMemberLink                   string
 	SqlAdminGetOrgMembers                      string
 	SqlAdminInsertOrgPartnerRequest            string
-	SqlAdminChoosableVenues                    string
+	SqlAdminGetOrgChoosableVenues              string
 	SqlAdminGetFavoriteLists                   string
 	SqlGetSystemEmailTemplate                  string
 	SqlAdminGetPermissionList                  string
 	SqlQueryUserOrgEventsOverview              string
 	SqlAdminGetUserEventNotifications          string
-	SqlAdminGetUserPartnerNotifications        string
 	SqlAdminChoosableOrgs                      string
-	SqlAdminChoosableUserEventVenues           string
 	SqlAdminEvent                              string
-	SqlAdminSpacesForEvent                     string
 	SqlInsertPlutoImage                        string
 	SqlUpdatePlutoImageMeta                    string
 	SqlResolveEventDateUuidFromSlug            string
@@ -291,12 +287,11 @@ func (app *Uranus) PrepareSql() error {
 		{"sql/get-events-geojson.sql", &app.SqlGetEventsGeoJSON, nil},
 
 		{"sql/get-portal.sql", &app.SqlGetPortal, nil},
-		{"sql/get-portal2.sql", &app.SqlGetPortal2, nil},
 		{"sql/get-portal-geometries.sql", &app.SqlGetPortalGeometries, nil},
 		{"sql/get-portal-geometry-select.sql", &app.SqlGetPortalGeometrySelect, nil},
 		{"sql/portal-condition.sql", &app.SqlPortalCondition, nil},
 
-		{"sql/choosable-event-genres.sql", &app.SqlChoosableEventGenres, nil},
+		{"sql/get-choosable-event-genres.sql", &app.SqlGetChoosableEventGenres, nil},
 
 		{"sql/get-venues.sql", &app.SqlGetVenues, nil},
 		{"sql/get-venues-summary.sql", &app.SqlGetVenuesSummary, nil},
@@ -304,11 +299,10 @@ func (app *Uranus) PrepareSql() error {
 		{"sql/get-portal-geojson.sql", &app.SqlGetPortalGeoJSON, nil},
 		{"sql/get-portal-venues-geojson.sql", &app.SqlGetPortalVenuesGeoJSON, nil},
 
-		{"sql/event-type-genre-lookup.sql", &app.SqlEventTypeGenreLookup, nil},
-		{"sql/choosable-org-venues.sql", &app.SqlChoosableOrgVenues, nil},
+		{"sql/get-event-type-genre-lookup.sql", &app.SqlGetEventTypeGenreLookup, nil},
+		{"sql/get-choosable-org-venues.sql", &app.SqlGetChoosableOrgVenues, nil},
 
-		{"sql/choosable-org-venues.sql", &app.SqlChoosableOrgVenues, nil},
-		{"sql/choosable-venue-spaces.sql", &app.SqlChoosableVenueSpaces, nil},
+		{"sql/get-choosable-venue-spaces.sql", &app.SqlGetChoosableVenueSpaces, nil},
 
 		{"sql/get-org.sql", &app.SqlGetOrg, nil},
 		{"sql/get-venue.sql", &app.SqlGetVenue, nil},
@@ -351,12 +345,8 @@ func (app *Uranus) PrepareSql() error {
 		{"sql/admin-get-portal.sql", &app.SqlAdminGetPortal, nil},
 
 		{"sql/admin-get-user-event-notifications.sql", &app.SqlAdminGetUserEventNotifications, nil},
-		{"sql/admin-get-user-partner-notifications.sql", &app.SqlAdminGetUserPartnerNotifications, nil},
-
-		{"sql/admin-user-spaces-for-event.sql", &app.SqlAdminSpacesForEvent, nil},
 
 		{"sql/admin-choosable-orgs.sql", &app.SqlAdminChoosableOrgs, nil},
-		{"sql/admin-choosable-user-event-venues.sql", &app.SqlAdminChoosableUserEventVenues, nil},
 
 		{"sql/admin-get-org-list.sql", &app.SqlAdminGetOrgList, nil},
 		{"sql/admin-get-org-partner-list.sql", &app.SqlAdminGetOrgPartnerList, nil},
@@ -370,7 +360,7 @@ func (app *Uranus) PrepareSql() error {
 		{"sql/admin-get-org-relations.sql", &app.SqlAdminGetOrgRelations, nil},
 
 		{"sql/admin-insert-org-partner-request.sql", &app.SqlAdminInsertOrgPartnerRequest, nil},
-		{"sql/admin-chooseable-venues.sql", &app.SqlAdminChoosableVenues, nil},
+		{"sql/admin-get-org-chooseable-venues.sql", &app.SqlAdminGetOrgChoosableVenues, nil},
 
 		{"sql/admin-get-favorite-lists.sql", &app.SqlAdminGetFavoriteLists, nil},
 

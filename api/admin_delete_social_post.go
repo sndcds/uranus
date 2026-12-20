@@ -6,11 +6,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Check
+
 func (h *ApiHandler) AdminDeleteSocialPost(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-delete-social-post")
+	apiRequest := api_utils.NewRequest(gc, "admin-delete-social-post")
 	ctx := gc.Request.Context()
 	postUuid, ok := socialPostUuid(gc, apiRequest)
 	if !ok {

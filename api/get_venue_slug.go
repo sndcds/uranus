@@ -5,25 +5,35 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// GetVenueUuidBySlug returns the UUID of a venue identified by its slug.
+//
+// Purpose:
+//   - Requires a venue slug as a request parameter.
+//   - Looks up the venue UUID using the supplied slug.
+//   - Returns the UUID together with the requested slug.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetVenueUuidBySlug(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-venue-slug")
+	apiRequest := api_utils.NewRequest(gc, "get-venue-slug")
 	ctx := gc.Request.Context()
 
-	slug := gc.Param("slug")
-	if slug == "" {
-		apiRequest.Required("slug is required")
+	slug, ok := apiRequest.RequiredParam(gc, "slug")
+	if !ok {
 		return
 	}
 
-	query := fmt.Sprintf("SELECT uuid FROM %s.venue WHERE slug = $1", h.DbSchema)
+	query := fmt.Sprintf(
+		"SELECT uuid FROM %s.venue WHERE slug = $1",
+		h.DbSchema)
 
 	var uuid *string
 	err := h.DbPool.QueryRow(ctx, query, slug).Scan(&uuid)
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.SetMeta("err_code", "1001")
 		apiRequest.InternalServerError()
 		return

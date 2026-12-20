@@ -10,14 +10,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
-	"github.com/sndcds/grains/grains_validation"
+	"github.com/sndcds/uranus-utils/api"
+	password_utils "github.com/sndcds/uranus-utils/password"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) Signup(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "signup")
+	apiRequest := api_utils.NewRequest(gc, "signup")
 	ctx := gc.Request.Context()
 
 	var payload struct {
@@ -36,13 +38,13 @@ func (h *ApiHandler) Signup(gc *gin.Context) {
 	)
 
 	//--------------------------------------------------------------------------
-	// Validate input
+	//  Validate input
 	//--------------------------------------------------------------------------
 
-	if err := grains_validation.ValidatePassword(
+	if err := password_utils.ValidatePassword(
 		payload.Email,
 		payload.Password,
-		grains_validation.DefaultMinPasswordLength,
+		password_utils.DefaultMinPasswordLength,
 	); err != nil {
 		debugf("invalid password during signup: %v", err)
 
@@ -63,10 +65,10 @@ func (h *ApiHandler) Signup(gc *gin.Context) {
 	}
 
 	//--------------------------------------------------------------------------
-	// Hash password
+	//  Hash password
 	//--------------------------------------------------------------------------
 
-	passwordHash, err := app.EncryptPassword(payload.Password)
+	passwordHash, err := app.HashPassword(payload.Password)
 	if err != nil {
 		debugf("failed to hash password: %v", err)
 		apiRequest.InternalServerError()
@@ -74,7 +76,7 @@ func (h *ApiHandler) Signup(gc *gin.Context) {
 	}
 
 	//--------------------------------------------------------------------------
-	// Create user
+	//  Create user
 	//--------------------------------------------------------------------------
 
 	expiryMinutes := app.UranusInstance.Config.SignupTokenExpirationTime
@@ -104,7 +106,7 @@ func (h *ApiHandler) Signup(gc *gin.Context) {
 		}
 
 		// Generate user UUID.
-		userUuid, err = grains_uuid.Uuidv7String()
+		userUuid, err = uuid7_utils.Uuidv7String()
 		if err != nil {
 			return TxInternalError(err)
 		}
@@ -173,13 +175,13 @@ func (h *ApiHandler) Signup(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
 
 	//--------------------------------------------------------------------------
-	// Render verification email
+	//  Render verification email
 	//--------------------------------------------------------------------------
 
 	verificationURL := payload.Referer +
@@ -218,7 +220,7 @@ func (h *ApiHandler) Signup(gc *gin.Context) {
 	}
 
 	//--------------------------------------------------------------------------
-	// Send email
+	//  Send email
 	//--------------------------------------------------------------------------
 
 	go func() {
@@ -240,8 +242,10 @@ func (h *ApiHandler) Signup(gc *gin.Context) {
 	)
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) Activate(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "signup")
+	apiRequest := api_utils.NewRequest(gc, "signup")
 
 	var requestData struct {
 		Token string `json:"token"`

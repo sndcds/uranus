@@ -7,6 +7,8 @@ import (
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func IsEventImageIdentifier(identifier string) bool {
 	mapping := map[string]int{
 		"main":            1,

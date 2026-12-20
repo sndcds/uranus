@@ -10,7 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
@@ -19,8 +19,10 @@ const (
 	contactRatePeriod = time.Hour
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) Contact(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "contact")
+	apiRequest := api_utils.NewRequest(gc, "contact")
 	ctx := gc.Request.Context()
 
 	var payload struct {
@@ -172,7 +174,7 @@ func (h *ApiHandler) Contact(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

@@ -6,14 +6,16 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 	"github.com/sndcds/uranus/service"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminReconcileSocialPublication(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-reconcile-social-publication")
+	apiRequest := api_utils.NewRequest(gc, "admin-reconcile-social-publication")
 	if !app.ValidUuid(h.userUuid(gc)) {
 		apiRequest.Error(http.StatusUnauthorized, "authentication required")
 		return
@@ -27,7 +29,7 @@ func (h *ApiHandler) AdminReconcileSocialPublication(gc *gin.Context) {
 		RemotePostID    NullableField[string] `json:"remote_post_id"`
 		ConfirmInactive bool                  `json:"confirm_inactive"`
 	}
-	if err := grains_api.BindJSONStrict(gc, &payload); err != nil || payload == nil {
+	if err := api_utils.BindJSONStrict(gc, &payload); err != nil || payload == nil {
 		apiRequest.PayloadError()
 		return
 	}

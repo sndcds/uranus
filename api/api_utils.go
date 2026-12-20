@@ -1,43 +1,23 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
 	"github.com/sndcds/uranus/app"
+	"github.com/sndcds/uranus/model"
 )
 
-// TODO: Review code
+// TODO: Docs
 
 func debugf(format string, args ...any) {
 	if app.UranusInstance.Config.DebugLevel == 1 {
 		fmt.Printf("[Uranus API debug] "+format+"\n", args...)
 	}
 }
-
-type EventDateRequest struct {
-	EventUuid string
-	DateUuid  string
-	Lang      string
-	DateMatch bool
-}
-
-// Package-level variables
-var (
-	priceTypesOptionsQuery     string
-	currenciesOptionsQuery     string
-	eventOccasionsOptionsQuery string
-	oncePriceTypes             sync.Once
-	onceCurrencies             sync.Once
-	onceEventOccasions         sync.Once
-)
 
 func (h *ApiHandler) userUuid(gc *gin.Context) string {
 	return gc.GetString("user-uuid")
@@ -109,7 +89,7 @@ func getPostFormFloatPtr(gc *gin.Context, key string) (*float64, error) {
 	return &f, nil
 }
 
-// GetContextParam attempts to retrieve a parameter value from the Gin context.
+// GetRequestParam attempts to retrieve a parameter value from the Gin context.
 //
 // It first checks for a query parameter with the given name (e.g., /endpoint?name=value).
 // If the query parameter is not present, it then checks the POST form body for the same parameter.
@@ -122,7 +102,7 @@ func getPostFormFloatPtr(gc *gin.Context, key string) (*float64, error) {
 // Returns:
 //   - string: the value of the parameter, if found.
 //   - bool: true if the parameter was found in either query or form data and is non-empty; false otherwise.
-func GetContextParam(gc *gin.Context, name string) (string, bool) {
+func GetRequestParam(gc *gin.Context, name string) (string, bool) {
 	if val, exists := gc.GetQuery(name); exists {
 		return val, true
 	}
@@ -132,15 +112,15 @@ func GetContextParam(gc *gin.Context, name string) (string, bool) {
 	return "", false
 }
 
-func GetContextParamWithDefault(gc *gin.Context, name string, defaultValue string) (string, bool) {
-	if val, exists := GetContextParam(gc, name); exists {
+func GetRequestParamWithDefault(gc *gin.Context, name string, defaultValue string) (string, bool) {
+	if val, exists := GetRequestParam(gc, name); exists {
 		return val, true
 	}
 
 	return defaultValue, false
 }
 
-func GetContextParamInt(gc *gin.Context, name string) (*int, error) {
+func GetQueryInt(gc *gin.Context, name string) (*int, error) {
 	valueStr, exists := gc.GetQuery(name)
 	if !exists {
 		return nil, nil
@@ -154,7 +134,7 @@ func GetContextParamInt(gc *gin.Context, name string) (*int, error) {
 	return &value, nil
 }
 
-func GetContextParamInt64(gc *gin.Context, name string) (*int64, error) {
+func GetQueryInt64(gc *gin.Context, name string) (*int64, error) {
 	valueStr, exists := gc.GetQuery(name)
 	if !exists {
 		return nil, nil
@@ -168,7 +148,7 @@ func GetContextParamInt64(gc *gin.Context, name string) (*int64, error) {
 	return &value, nil
 }
 
-func GetContextParamIntDefault(gc *gin.Context, name string, defaultValue int) int {
+func GetRequestIntDefault(gc *gin.Context, name string, defaultValue int) int {
 	val, exists := gc.GetQuery(name)
 	if !exists {
 		val = gc.PostForm(name)
@@ -185,7 +165,7 @@ func GetContextParamIntDefault(gc *gin.Context, name string, defaultValue int) i
 	return i
 }
 
-func GetContextParamFloat64(gc *gin.Context, name string) (*float64, bool) {
+func GetRequestFloat64(gc *gin.Context, name string) (*float64, bool) {
 	val, exists := gc.GetQuery(name)
 	if !exists {
 		val = gc.PostForm(name)
@@ -200,6 +180,50 @@ func GetContextParamFloat64(gc *gin.Context, name string) (*float64, bool) {
 	}
 
 	return &f, true
+}
+
+func GetRequestBBox(gc *gin.Context, name string) (model.BBox, bool, error) {
+	var bbox model.BBox
+
+	value, exists := GetRequestParam(gc, name)
+	if !exists {
+		return bbox, false, nil
+	}
+
+	parts := strings.Split(value, ",")
+	if len(parts) != 4 {
+		return bbox, false, fmt.Errorf(
+			"%s must contain four comma-separated values: min_lon,min_lat,max_lon,max_lat",
+			name,
+		)
+	}
+
+	coordinates := make([]float64, 4)
+	for i, part := range parts {
+		coordinate, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		if err != nil {
+			return bbox, false, fmt.Errorf("invalid %s coordinate: %q", name, part)
+		}
+		coordinates[i] = coordinate
+	}
+
+	bbox = model.BBox{
+		MinLon: coordinates[0],
+		MinLat: coordinates[1],
+		MaxLon: coordinates[2],
+		MaxLat: coordinates[3],
+	}
+
+	if bbox.MinLon < -180 || bbox.MinLon > 180 ||
+		bbox.MaxLon < -180 || bbox.MaxLon > 180 ||
+		bbox.MinLat < -90 || bbox.MinLat > 90 ||
+		bbox.MaxLat < -90 || bbox.MaxLat > 90 ||
+		bbox.MinLon >= bbox.MaxLon ||
+		bbox.MinLat >= bbox.MaxLat {
+		return model.BBox{}, false, fmt.Errorf("invalid bounding box coordinates")
+	}
+
+	return bbox, true, nil
 }
 
 // Get the Authorization header
@@ -279,75 +303,13 @@ func ValidateEnum(fieldName string, value *string, allowed ...string) (bool, err
 	return true, nil
 }
 
-func (h *ApiHandler) ResolveEventDateUuidFromSlug(
-	ctx context.Context,
-	eventUuid string,
-	slug string,
-) (string, error) {
-
-	// Slug format: YYYYMMDDHHMM
-	if len(slug) != 12 {
-		return "", fmt.Errorf("invalid date slug format")
-	}
-
-	startDate := slug[:8] // 20260602
-	startTime := slug[8:] // 1200
-
-	parsedDate := fmt.Sprintf("%s-%s-%s", startDate[0:4], startDate[4:6], startDate[6:8])
-	parsedTime := fmt.Sprintf("%s:%s", startTime[0:2], startTime[2:4])
-
-	var dateUuid string
-	err := h.DbPool.QueryRow(ctx, app.UranusInstance.SqlResolveEventDateUuidFromSlug, eventUuid, parsedDate, parsedTime).
-		Scan(&dateUuid)
-	if err != nil {
-		return "", err
-	}
-
-	return dateUuid, nil
-}
-
 func BuildDateSlug(startDate, startTime string) string {
-	return startDate[:4] + startDate[5:7] + startDate[8:10] + startTime[:2] + startTime[3:5]
-}
-
-func (h *ApiHandler) ResolveEventDateRequest(
-	gc *gin.Context,
-	apiRequest *grains_api.Request,
-) (*EventDateRequest, bool) {
-
-	ctx := gc.Request.Context()
-
-	var req EventDateRequest
-
-	req.EventUuid = gc.Param("eventUuid")
-	if req.EventUuid == "" {
-		apiRequest.Required("eventUuid is required")
-		return nil, false
+	if len(startDate) < 10 || len(startTime) < 5 {
+		return ""
 	}
-	apiRequest.SetMeta("event_uuid", req.EventUuid)
-
-	dateIdentifier := gc.Param("dateIdentifier")
-	if dateIdentifier == "" {
-		apiRequest.Required("dateIdentifier is required")
-		return nil, false
-	}
-	apiRequest.SetMeta("date_identifier", dateIdentifier)
-
-	if grains_uuid.IsValidUuidv7(dateIdentifier) {
-		req.DateUuid = dateIdentifier
-		req.DateMatch = true
-	} else {
-		resolvedDateUuid, err := h.ResolveEventDateUuidFromSlug(ctx, req.EventUuid, dateIdentifier)
-		if err == nil {
-			req.DateUuid = resolvedDateUuid
-			if resolvedDateUuid != "" {
-				req.DateMatch = true
-			}
-		}
-	}
-
-	req.Lang = gc.DefaultQuery("lang", "en")
-	apiRequest.SetMeta("lang", req.Lang)
-
-	return &req, true
+	return startDate[0:4] +
+		startDate[5:7] +
+		startDate[8:10] +
+		startTime[0:2] +
+		startTime[3:5]
 }

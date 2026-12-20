@@ -12,21 +12,36 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_json"
-	"github.com/sndcds/grains/grains_validation"
+	"github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/validate"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// TODO: Insert event, add ticket_link
-// TODO: Implement simulation mode without inserting data
+// Purpose: Creates an event with its associated dates and type-genre relationships.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Requires UserPermChooseAsEventOrg and UserPermAddEvent for the organization.
+//   - Requires UserPermChooseVenue for each assigned venue.
+//   - Verifies that assigned spaces belong to their respective venues.
+// Permission checks are enforced within the database transaction.
+
+// TODO:
+//   - Implement simulation mode without committing the transaction.
+//   - Verify the organization key.
+//   - Implement ticket flags.
+//   - Insert event languages and tags.
+//   - Insert the event and ticket link.
+//   - Validate location, occasion type and price type.
+//   - Validate date and time combinations and past dates.
 
 type eventPayload struct {
 	ContentLanguage   string                            `json:"content_language" binding:"required"`
 	ReleaseStatus     *string                           `json:"release_status" binding:"required"`
 	ReleaseDate       *string                           `json:"release_date"`
-	Categories        grains_json.IntArray              `json:"categories" binding:"required"`
+	Categories        []int                             `json:"categories" binding:"required"`
 	Title             string                            `json:"title" binding:"required"`
 	Description       string                            `json:"description" binding:"required"`
 	Subtitle          *string                           `json:"subtitle"`
@@ -61,7 +76,7 @@ type eventPayload struct {
 func (h *ApiHandler) AdminCreateEvent(gc *gin.Context) {
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
-	apiRequest := grains_api.NewRequest(gc, "create-event")
+	apiRequest := api_utils.NewRequest(gc, "admin-create-event")
 
 	// TODO: Implement test mode without commit the transaction
 	// TODO: Verify OrganizationKey
@@ -151,21 +166,21 @@ func (h *ApiHandler) AdminCreateEvent(gc *gin.Context) {
 
 		// Insert event Information
 		insertEventQuery := `
-		INSERT INTO {{schema}}.event (
-			organization_id,
-			venue_id,
-			space_id,
-			external_id,
-		  	release_status,
-		  	categories,
-			title,
-			subtitle,
-			description,
-			summary,
-		  	languages,
-			created_by
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-		RETURNING id`
+			INSERT INTO {{schema}}.event (
+				organization_id,
+				venue_id,
+				space_id,
+				external_id,
+				release_status,
+				categories,
+				title,
+				subtitle,
+				description,
+				summary,
+				languages,
+				created_by
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			RETURNING id`
 		query := strings.Replace(insertEventQuery, "{{schema}}", h.DbSchema, 1)
 
 		err = tx.QueryRow(
@@ -192,18 +207,18 @@ func (h *ApiHandler) AdminCreateEvent(gc *gin.Context) {
 
 		// Event Dates
 		insertDateQuery := `
-		INSERT INTO {{schema}}.event_date (
-			event_id,
-			venue_id,
-			space_id,
-			start_date,
-			start_time,
-			end_date,
-			end_time,
-			entry_time,
-			all_day,
-			created_by
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
+			INSERT INTO {{schema}}.event_date (
+				event_id,
+				venue_id,
+				space_id,
+				start_date,
+				start_time,
+				end_date,
+				end_time,
+				entry_time,
+				all_day,
+				created_by
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 		query = strings.Replace(insertDateQuery, "{{schema}}", h.DbSchema, 1)
 
 		for _, d := range payload.Dates {
@@ -254,8 +269,8 @@ func (h *ApiHandler) AdminCreateEvent(gc *gin.Context) {
 
 		// Insert Type + Genre pairs
 		queryTemplate := `
-		INSERT INTO {{schema}}.event_type_link (event_id, type_id, genre_id)
-		VALUES ($1, $2, $3)`
+			INSERT INTO {{schema}}.event_type_link (event_id, type_id, genre_id)
+			VALUES ($1, $2, $3)`
 		query = strings.Replace(queryTemplate, "{{schema}}", h.DbSchema, 1)
 
 		for _, pair := range payload.TypeGenrePairs {
@@ -284,18 +299,20 @@ func (h *ApiHandler) AdminCreateEvent(gc *gin.Context) {
 	})
 
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
 
-	apiRequest.Success(http.StatusCreated, gin.H{"created_event_id": newEventUuid})
+	apiRequest.SetMeta("created_event_id", newEventUuid)
+	apiRequest.Success(http.StatusCreated, "event successfully created")
 }
 
 // Validate validates the eventPayload struct
 func (e *eventPayload) Validate() error {
 	var errs []string
 
-	if !grains_validation.ValidateArrayIntegers(e.Categories, 1, 6) {
+	if !validate_utils.ValidateArrayIntegers(e.Categories, 1, 6) {
 		errs = append(errs, "categories validation failed")
 	}
 

@@ -7,19 +7,21 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdatePortalFields(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-portal-fields")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-portal-fields")
 	ctx := gc.Request.Context()
 
-	portalUuid := gc.Param("portalUuid")
-	if portalUuid == "" {
-		apiRequest.Required("portalUuid is required")
+	portalUuid, ok := apiRequest.RequiredParam(gc, "portalUuid")
+	if !ok {
 		return
 	}
-	apiRequest.SetMeta("space_id", portalUuid)
+
+	apiRequest.SetMeta("portal_uuid", portalUuid)
 
 	var payload struct {
 		Name        NullableField[string] `json:"name"`
@@ -72,7 +74,7 @@ func (h *ApiHandler) AdminUpdatePortalFields(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.DatabaseError()
 		return
 	}

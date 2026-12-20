@@ -13,7 +13,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
@@ -43,21 +43,18 @@ type OrgTeamInvitedUser struct {
 	AcceptUrl   string
 }
 
-//------------------------------------------------------------------------------
-// 	AdminOrgTeamInvite
-//------------------------------------------------------------------------------
+// TODO: Docs
 
 func (h *ApiHandler) AdminOrgTeamInvite(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-org-team-invite")
+	apiRequest := api_utils.NewRequest(gc, "admin-org-team-invite")
 
 	ctx, cancel := context.WithTimeout(gc.Request.Context(), 90*time.Second)
 	defer cancel()
 
 	userUuid := h.userUuid(gc)
-	orgUuid := gc.Param("orgUuid")
 
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
 
@@ -257,8 +254,7 @@ func (h *ApiHandler) AdminOrgTeamInvite(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		fmt.Printf(txErr.Error())
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(
 			txErr.Code,
 			"invitation could not be created",
@@ -300,7 +296,7 @@ func (h *ApiHandler) AdminOrgTeamInvite(gc *gin.Context) {
 //------------------------------------------------------------------------------
 
 func (h *ApiHandler) OrgTeamInviteAccept(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "org-team-invite-accept")
+	apiRequest := api_utils.NewRequest(gc, "org-team-invite-accept")
 
 	ctx, cancel := context.WithTimeout(gc.Request.Context(), 90*time.Second)
 	defer cancel()
@@ -377,7 +373,7 @@ func (h *ApiHandler) OrgTeamInviteAccept(gc *gin.Context) {
 				has_joined
 			FROM %s.organization_member_link
 			WHERE user_uuid = $1::uuid
-			  AND org_uuid = $2::uuid
+			    AND org_uuid = $2::uuid
 			FOR UPDATE`,
 			h.DbSchema,
 		)
@@ -444,7 +440,7 @@ func (h *ApiHandler) OrgTeamInviteAccept(gc *gin.Context) {
 				has_joined = TRUE,
 				accept_token = NULL
 			WHERE org_uuid = $1::uuid
-			  AND user_uuid = $2::uuid`,
+				AND user_uuid = $2::uuid`,
 			h.DbSchema,
 		)
 
@@ -465,35 +461,6 @@ func (h *ApiHandler) OrgTeamInviteAccept(gc *gin.Context) {
 			return &ApiTxError{
 				Code: http.StatusConflict,
 				Err:  errors.New("invitation could not be accepted"),
-			}
-		}
-
-		//----------------------------------------------------------------------
-		//  Create user/organization link
-		//----------------------------------------------------------------------
-
-		uolQuery := fmt.Sprintf(`
-			INSERT INTO %s.user_organization_link (
-				user_uuid,
-				org_uuid,
-				permissions
-			)
-			VALUES ($1::uuid, $2::uuid, $3)
-			ON CONFLICT (user_uuid, org_uuid) DO NOTHING`,
-			h.DbSchema,
-		)
-
-		_, err = tx.Exec(
-			ctx,
-			uolQuery,
-			userUuid,
-			orgUuid,
-			0,
-		)
-		if err != nil {
-			return &ApiTxError{
-				Code: http.StatusInternalServerError,
-				Err:  fmt.Errorf("failed to add user to organization: %w", err),
 			}
 		}
 
@@ -542,7 +509,7 @@ func (h *ApiHandler) OrgTeamInviteAccept(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
@@ -569,10 +536,6 @@ func (h *ApiHandler) OrgTeamInviteAccept(gc *gin.Context) {
 		"user joined successfully",
 	)
 }
-
-//------------------------------------------------------------------------------
-//  sendOrgInviteAcceptedEmail
-//------------------------------------------------------------------------------
 
 func (h *ApiHandler) sendOrgInviteAcceptedEmail(
 	userUuid string,
@@ -660,10 +623,6 @@ func (h *ApiHandler) sendOrgInviteAcceptedEmail(
 	if err != nil {
 		return fmt.Errorf("failed to render invitation acceptance email: %w", err)
 	}
-
-	//--------------------------------------------------------------------------
-	//  Send email
-	//--------------------------------------------------------------------------
 
 	return app.SendEmailWithTimeout(
 		inviterEmail,

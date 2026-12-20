@@ -25,6 +25,8 @@ const (
 	RequestModeUnknown RequestMode = "unknown"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) RecordEntryAccess(
 	gc *gin.Context,
 	contextType string,

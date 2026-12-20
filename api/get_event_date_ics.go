@@ -8,21 +8,31 @@ import (
 
 	ics "github.com/arran4/golang-ical"
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// GetEventDateICS Returns an iCalendar (ICS) file for an event date.
+// Includes event details, venue information and organizer contact details.
+// Used to download or subscribe to an individual event date as a calendar entry.
+//
+// Status: Active
+// Tested: Verified
+// Permission checks: Not needed.
+//
+// Ideas for new features:
+//   - Eventually support additional calendar metadata
 func (h *ApiHandler) GetEventDateICS(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-event-date-ics")
+	apiRequest := api_utils.NewRequest(gc, "get-event-date-ics")
 	ctx := gc.Request.Context()
 
-	eventDateRequest, ok := h.ResolveEventDateRequest(gc, apiRequest)
+	queryParams, ok := h.ResolveEventDateQueryParams(gc, apiRequest)
 	if !ok {
 		apiRequest.InternalServerError()
 		return
 	}
 
-	dateUuid := eventDateRequest.DateUuid
+	dateUuid := queryParams.DateUuid
 
 	type EventDateICS struct {
 		EventDateUuid    string
@@ -65,6 +75,7 @@ func (h *ApiHandler) GetEventDateICS(gc *gin.Context) {
 	)
 
 	if err != nil {
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -81,9 +92,9 @@ func (h *ApiHandler) GetEventDateICS(gc *gin.Context) {
 	endDate := str(event.EndDate)
 	endTime := str(event.EndTime)
 
-	// ------------------------------------------------------------
-	// Start / end
-	// ------------------------------------------------------------
+	//--------------------------------------------------------------------------
+	//  Start / end
+	//--------------------------------------------------------------------------
 
 	dtStart := formatICSDatetime(startDate, startTime)
 
@@ -117,11 +128,9 @@ func (h *ApiHandler) GetEventDateICS(gc *gin.Context) {
 		dtEnd = formatICSDatetime(endDate, endTime)
 	}
 
-	debugf("dtStart: %s, dtEnd: %s", dtStart, dtEnd)
-
-	// ------------------------------------------------------------
-	// Content
-	// ------------------------------------------------------------
+	//--------------------------------------------------------------------------
+	//  Content
+	//--------------------------------------------------------------------------
 
 	title := str(event.Title)
 	if title == "" {
@@ -146,9 +155,9 @@ func (h *ApiHandler) GetEventDateICS(gc *gin.Context) {
 		str(event.VenueCity),
 	)
 
-	// ------------------------------------------------------------
-	// Calendar metadata
-	// ------------------------------------------------------------
+	//--------------------------------------------------------------------------
+	//  Calendar metadata
+	//--------------------------------------------------------------------------
 
 	uid := fmt.Sprintf(
 		"%s@%s",
@@ -158,9 +167,9 @@ func (h *ApiHandler) GetEventDateICS(gc *gin.Context) {
 
 	now := time.Now().UTC()
 
-	// ------------------------------------------------------------
-	// Build calendar
-	// ------------------------------------------------------------
+	//--------------------------------------------------------------------------
+	//  Build calendar
+	//--------------------------------------------------------------------------
 
 	cal, err := ics.NewCalendarWithOptions(
 		ics.WithVersion("2.0"),
@@ -223,9 +232,9 @@ func (h *ApiHandler) GetEventDateICS(gc *gin.Context) {
 	// RFC 5545 requires CRLF line endings for iCalendar content.
 	icsContent := cal.Serialize(ics.WithNewLineWindows)
 
-	// ------------------------------------------------------------
-	// Response
-	// ------------------------------------------------------------
+	//--------------------------------------------------------------------------
+	//  Response
+	//--------------------------------------------------------------------------
 
 	filename := title
 	if filename == "" {

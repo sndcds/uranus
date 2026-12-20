@@ -11,8 +11,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 )
 
@@ -22,6 +22,8 @@ type authTokenPair struct {
 	accessClaims  *app.Claims
 	refreshClaims *app.Claims
 }
+
+// TODO: Docs
 
 func signAuthToken(userUuid, tokenType, id string, now time.Time, lifetime int) (string, *app.Claims, error) {
 	if app.UranusInstance == nil || len(app.UranusInstance.JwtKey) == 0 {
@@ -41,7 +43,7 @@ func (h *ApiHandler) newAuthTokenPair(userUuid string) (*authTokenPair, error) {
 	if accessLifetime <= 0 || refreshLifetime <= accessLifetime {
 		return nil, errors.New("invalid authentication token lifetimes")
 	}
-	id, err := grains_uuid.Uuidv7String()
+	id, err := uuid7_utils.Uuidv7String()
 	if err != nil {
 		return nil, err
 	}
@@ -137,14 +139,14 @@ func (h *ApiHandler) RegisterSessionRoutes(router *gin.Engine) {
 }
 
 func (h *ApiHandler) Refresh(gc *gin.Context) {
-	request := grains_api.NewRequest(gc, "refresh access token")
+	apiRequest := api_utils.NewRequest(gc, "refresh access token")
 	gc.Header("Cache-Control", "no-store")
 	claims, proceed := refreshClaims(gc)
 	if !proceed {
 		return
 	}
 	if claims == nil {
-		request.Error(http.StatusUnauthorized, "invalid refresh token")
+		apiRequest.Error(http.StatusUnauthorized, "invalid refresh token")
 		return
 	}
 	ctx := gc.Request.Context()
@@ -187,16 +189,17 @@ func (h *ApiHandler) Refresh(gc *gin.Context) {
 		return h.insertRefreshToken(ctx, tx, pair, familyUuid)
 	})
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		debugf("refresh transaction failed: %v", txErr)
 		if txErr.Code == http.StatusUnauthorized {
-			request.Error(http.StatusUnauthorized, "invalid refresh token")
+			apiRequest.Error(http.StatusUnauthorized, "invalid refresh token")
 		} else {
-			request.InternalServerError()
+			apiRequest.InternalServerError()
 		}
 		return
 	}
 	if reused {
-		request.Error(http.StatusUnauthorized, "invalid refresh token")
+		apiRequest.Error(http.StatusUnauthorized, "invalid refresh token")
 		return
 	}
 	h.setAuthCookies(gc, pair)
@@ -208,7 +211,7 @@ func (h *ApiHandler) Refresh(gc *gin.Context) {
 }
 
 func (h *ApiHandler) Logout(gc *gin.Context) {
-	request := grains_api.NewRequest(gc, "logout")
+	apiRequest := api_utils.NewRequest(gc, "logout")
 	gc.Header("Cache-Control", "no-store")
 	claims, proceed := refreshClaims(gc)
 	if !proceed {
@@ -216,7 +219,7 @@ func (h *ApiHandler) Logout(gc *gin.Context) {
 	}
 	if claims == nil {
 		h.clearAuthCookies(gc)
-		request.Error(http.StatusUnauthorized, "invalid refresh token")
+		apiRequest.Error(http.StatusUnauthorized, "invalid refresh token")
 		return
 	}
 	ctx := gc.Request.Context()
@@ -234,15 +237,16 @@ func (h *ApiHandler) Logout(gc *gin.Context) {
 		return h.revokeRefreshFamily(ctx, tx, userUuid, familyUuid)
 	})
 	if txErr != nil {
-		debugf("logout transaction failed: %v", txErr)
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		if txErr.Code == http.StatusUnauthorized {
 			h.clearAuthCookies(gc)
-			request.Error(http.StatusUnauthorized, "invalid refresh token")
+			apiRequest.Error(http.StatusUnauthorized, "invalid refresh token")
 		} else {
-			request.InternalServerError()
+			apiRequest.InternalServerError()
 		}
 		return
 	}
+
 	h.clearAuthCookies(gc)
-	request.SuccessNoData(http.StatusOK, "logout successful")
+	apiRequest.SuccessNoData(http.StatusOK, "logout successful")
 }

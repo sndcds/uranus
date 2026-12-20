@@ -1,4 +1,5 @@
 UPDATE {{schema}}.event_projection
+
 SET search_vector =
     setweight(
         to_tsvector(

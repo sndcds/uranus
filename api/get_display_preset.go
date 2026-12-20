@@ -8,18 +8,43 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/model"
 )
 
+// GetDisplayPreset returns a display preset identified by its UUID and access
+// code.
+//
+// Purpose:
+//   - Requires a display preset UUID as a request parameter.
+//   - Requires an access code of at least four characters.
+//   - Retrieves the display preset when both the UUID and access code match.
+//   - Returns the preset's organization, name, description, display mode, and
+//     options.
+//   - Returns Not Found if no matching display preset exists.
+//
+// TODO:
+//   - The display preset structure, functionality, and intended usage are still
+//     in the design process.
+//   - Review and finalize the API and data model once the design has been
+//     established.
+//
+// Status: In Development
+// Tested: Not verified
 func (h *ApiHandler) GetDisplayPreset(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-display-preset")
+	apiRequest := api_utils.NewRequest(gc, "get-display-preset")
 	ctx := gc.Request.Context()
 
-	uuid := gc.Param("uuid")
+	presetUuid, ok := apiRequest.RequiredParam(gc, "displayPresetUuid")
+	if !ok {
+		return
+	}
+
 	code := gc.Query("code")
 	if utf8.RuneCountInString(code) < 4 {
-		apiRequest.Error(http.StatusBadRequest, "code must be at least 4 characters")
+		apiRequest.Error(
+			http.StatusBadRequest,
+			"code must be at least 4 characters")
 		return
 	}
 
@@ -30,8 +55,11 @@ func (h *ApiHandler) GetDisplayPreset(gc *gin.Context) {
 		`,
 		h.DbSchema)
 
+	debugf(query)
+
 	var preset model.DisplayPreset
-	err := h.DbPool.QueryRow(ctx, query, uuid, code).Scan(
+	err := h.DbPool.QueryRow(
+		ctx, query, presetUuid, code).Scan(
 		&preset.Uuid,
 		&preset.OrgUuid,
 		&preset.Name,
@@ -46,9 +74,16 @@ func (h *ApiHandler) GetDisplayPreset(gc *gin.Context) {
 			return
 		}
 
-		apiRequest.Error(http.StatusInternalServerError, "failed to load display preset")
+		apiRequest.Error(
+			http.StatusInternalServerError,
+			"failed to load display preset")
 		return
 	}
 
-	apiRequest.Success(http.StatusOK, preset, "display preset loaded successfully")
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{
+			"display_preset": preset,
+		},
+	)
 }

@@ -11,6 +11,8 @@ import (
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) GetOrgUuidByEventUuidTx(
 	gc *gin.Context,
 	tx pgx.Tx,
@@ -80,14 +82,14 @@ func (h *ApiHandler) CheckOrgPermissionTx(
 	if err != nil {
 		return &ApiTxError{
 			Code: http.StatusInternalServerError,
-			Err:  fmt.Errorf("Transaction failed: %s", err.Error()),
+			Err:  fmt.Errorf("transaction failed: %s", err.Error()),
 		}
 	}
 
 	if !orgPermissions.Has(perm) {
 		return &ApiTxError{
 			Code: http.StatusForbidden,
-			Err:  errors.New("Insufficient permissions"),
+			Err:  errors.New("insufficient permissions"),
 		}
 	}
 
@@ -107,14 +109,14 @@ func (h *ApiHandler) CheckAllOrgPermissionsTx(
 	if err != nil {
 		return &ApiTxError{
 			Code: http.StatusInternalServerError,
-			Err:  errors.New("Transaction failed"),
+			Err:  errors.New("transaction failed"),
 		}
 	}
 
 	if !orgPermissions.HasAll(permMask) {
 		return &ApiTxError{
 			Code: http.StatusForbidden,
-			Err:  errors.New("Insufficient permissions"),
+			Err:  errors.New("insufficient permissions"),
 		}
 	}
 

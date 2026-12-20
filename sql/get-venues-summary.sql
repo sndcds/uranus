@@ -7,15 +7,15 @@ WITH filtered_venues AS (
 )
 
 SELECT jsonb_build_object(
-    'total_venue_count',
+    'venue_count',
     (SELECT COUNT(*) FROM filtered_venues),
-    'type_summary',
+    'venue_type_summary',
     (
         SELECT COALESCE(
             jsonb_agg(
                 jsonb_build_object(
                     'type', type,
-                    'venue_count', venue_count
+                    'count', venue_count
                 )
                 ORDER BY venue_count DESC
             ),

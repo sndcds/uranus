@@ -7,24 +7,27 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
+	api_utils "github.com/sndcds/uranus-utils/api"
 )
 
 type eventDescriptionRequest struct {
 	Description string `json:"description" binding:"required"`
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateEventDescription(gc *gin.Context) {
+	apiRequest := api_utils.NewRequest(gc, "admin-update-event-description")
 	ctx := gc.Request.Context()
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": "eventUuid is required"})
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
 
 	var req eventDescriptionRequest
 	if err := gc.ShouldBindJSON(&req); err != nil {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apiRequest.Error(http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -59,12 +62,11 @@ func (h *ApiHandler) AdminUpdateEventDescription(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		gc.JSON(txErr.Code, gin.H{"error": txErr.Error()})
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
+		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
 
-	gc.JSON(http.StatusOK, gin.H{
-		"message":    "event description updated successfully",
-		"event_uuid": eventUuid,
-	})
+	apiRequest.SetMeta("event_uuid", eventUuid)
+	apiRequest.SuccessNoData(http.StatusOK, "event description updated successfully")
 }

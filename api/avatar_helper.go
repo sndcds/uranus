@@ -8,6 +8,8 @@ import (
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) getAvatarURL(userUuid string) *string {
 	imageDir := app.UranusInstance.Config.ProfileImageDir
 	imagePath := filepath.Join(imageDir, fmt.Sprintf("profile_img_%s_64.webp", userUuid))

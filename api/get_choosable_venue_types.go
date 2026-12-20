@@ -5,30 +5,48 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus/query_utils"
 )
 
+// GetChoosableVenueTypes returns the available venue types grouped by language.
+//
+// Purpose:
+//   - Accepts one or more comma-separated ISO 639-1 language codes.
+//   - Defaults to Danish, German, and English when no language is specified.
+//   - Returns venue type keys, translated names, and descriptions.
+//   - Groups the results by language.
+//   - Orders venue types alphabetically by translated name.
+//   - Includes all requested languages, even when no translations are available.
+//   - Includes the requested languages and number of venue types per language as response metadata.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetChoosableVenueTypes(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-choosable-venue-types")
+	apiRequest := api_utils.NewRequest(gc, "get-choosable-venue-types")
 	ctx := gc.Request.Context()
 
-	// Get language from query parameter, default to "en"
-	lang := gc.DefaultQuery("lang", "en")
-	apiRequest.SetMeta("language", lang)
+	languages, err := query_utils.GetLanguagesIso639_1(gc, "da,de,en")
+	if err != nil {
+		apiRequest.Error(http.StatusBadRequest, err.Error())
+		return
+	}
 
-	// Query all venue types for the given language
-	query := fmt.Sprintf(
-		`SELECT vt.key, vti.name, vti.description
-         FROM %s.venue_type_i18n vti
-         JOIN %s.venue_type vt ON vt.key = vti.key
-         WHERE vti.iso_639_1 = $1
-         ORDER BY vti.name`,
+	apiRequest.SetMeta("languages", languages)
+
+	query := fmt.Sprintf(`
+		SELECT vti.iso_639_1, vt.key, vti.name, vti.description
+		FROM %s.venue_type_i18n vti
+		JOIN %s.venue_type vt ON vt.key = vti.key
+		WHERE vti.iso_639_1 = ANY($1::text[])
+		ORDER BY vti.iso_639_1, LOWER(vti.name)`,
 		h.DbSchema,
 		h.DbSchema,
 	)
 
-	rows, err := h.DbPool.Query(ctx, query, lang)
+	rows, err := h.DbPool.Query(ctx, query, languages)
 	if err != nil {
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.DatabaseError()
 		return
 	}
@@ -40,22 +58,44 @@ func (h *ApiHandler) GetChoosableVenueTypes(gc *gin.Context) {
 		Description *string `json:"description"`
 	}
 
-	var venueTypes []VenueType
+	// Initialize an empty result for every requested language.
+	venueTypes := make(map[string][]VenueType, len(languages))
+	for _, language := range languages {
+		venueTypes[language] = make([]VenueType, 0)
+	}
 
 	for rows.Next() {
-		var vt VenueType
-		if err := rows.Scan(&vt.Key, &vt.Name, &vt.Description); err != nil {
+		var (
+			lang      string
+			venueType VenueType
+		)
+
+		if err := rows.Scan(
+			&lang,
+			&venueType.Key,
+			&venueType.Name,
+			&venueType.Description,
+		); err != nil {
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
 			apiRequest.DatabaseError()
 			return
 		}
-		venueTypes = append(venueTypes, vt)
+
+		venueTypes[lang] = append(venueTypes[lang], venueType)
 	}
 
 	if err := rows.Err(); err != nil {
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.DatabaseError()
 		return
 	}
 
-	apiRequest.SetMeta("venue_type_count", len(venueTypes))
+	// Number of venue types per language.
+	typeCount := make(map[string]int, len(venueTypes))
+	for language, items := range venueTypes {
+		typeCount[language] = len(items)
+	}
+
+	apiRequest.SetMeta("venue_type_count", typeCount)
 	apiRequest.Success(http.StatusOK, venueTypes)
 }

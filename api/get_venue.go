@@ -5,14 +5,25 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// GetVenue returns a venue by Id with spaces and organization
+// GetVenue returns detailed information about a venue.
+//
+// Purpose:
+//   - Requires a venue identifier as a request parameter.
+//   - Loads the venue details in the requested language.
+//   - Includes venue type, address, contact, ticket, and accessibility information.
+//   - Includes associated organization details when available.
+//   - Includes the venue's spaces, logos, and images.
+//   - Returns the venue as a structured JSON response.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetVenue(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-venue")
+	apiRequest := api_utils.NewRequest(gc, "get-venue")
 	ctx := gc.Request.Context()
 
 	// Structs for nested data
@@ -69,14 +80,13 @@ func (h *ApiHandler) GetVenue(gc *gin.Context) {
 		Images               map[string]model.Image `json:"images,omitempty"`
 	}
 
-	venueIdentifier := gc.Param("venueIdentifier")
-	if venueIdentifier == "" {
-		apiRequest.Required("venueIdentifier is required")
+	venueIdentifier, ok := apiRequest.RequiredParam(gc, "venueIdentifier")
+	if !ok {
 		return
 	}
 
 	lang := gc.DefaultQuery("lang", "en")
-	apiRequest.SetMeta("language", lang)
+	apiRequest.SetMeta("lang", lang)
 
 	query := app.UranusInstance.SqlGetVenue
 
@@ -158,14 +168,10 @@ func (h *ApiHandler) GetVenue(gc *gin.Context) {
 		}
 	}
 
-	apiRequest.Success(http.StatusOK, venue)
-}
-
-func imageURL(uuid *string) *string {
-	if uuid == nil {
-		return nil
-	}
-
-	url := ImageUrl(*uuid)
-	return &url
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{
+			"venue": venue,
+		},
+	)
 }

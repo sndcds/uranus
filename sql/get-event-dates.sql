@@ -58,10 +58,12 @@ LEFT JOIN {{schema}}.venue v
 
 -- Space fallback
 LEFT JOIN {{schema}}.space s
-    ON s.uuid = CASE
-        WHEN ed.venue_uuid IS NOT NULL THEN ed.space_uuid
-        ELSE e.space_uuid
-END
+    ON s.uuid =
+        CASE
+            WHEN ed.venue_uuid IS NOT NULL
+                THEN ed.space_uuid
+            ELSE e.space_uuid
+        END
 
 LEFT JOIN LATERAL(
     SELECT
@@ -77,8 +79,10 @@ LEFT JOIN LATERAL(
         ) AS venue_logos
 
     FROM {{schema}}.pluto_image_link pil
+
     JOIN {{schema}}.pluto_image pi
         ON pi.uuid = pil.pluto_image_uuid
+
     WHERE pil.context = 'venue'
         AND pil.context_uuid = v.uuid
         AND pil.identifier = ANY(

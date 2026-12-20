@@ -6,25 +6,26 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
-// PermissionNote: User must be authenticated.
-// The endpoint only returns the organization if the authenticated user
-// is linked to it via the user_organization_link table.
-// Purpose: Retrieves details of a specific organization for authorized users.
-// PermissionChecks: Unnecessary.
-// Verified: 2026-01-12, Roald
+// Purpose: Retrieves detailed information about the specified organization
+// for administrative use.
+
+// Status: Active
+// Tested: Verified
+// Permission checks:
+//   - Requires UserPermEditOrg for the specified organization.
+//   - Enforced by CheckOrgPermissionTx within the database transaction.
 
 func (h *ApiHandler) AdminGetOrg(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-org")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-org")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
 
@@ -66,7 +67,7 @@ func (h *ApiHandler) AdminGetOrg(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

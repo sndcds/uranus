@@ -3,22 +3,14 @@ WITH
         SELECT $1::uuid AS org_uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * Organization
- * ------------------------------------------------------------------
- */
+    -- Organization
     org AS (
         SELECT o.*
         FROM {{schema}}.organization o
         JOIN params p ON p.org_uuid = o.uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * Venues belonging to the organization
- * ------------------------------------------------------------------
- */
+    -- Venues belonging to the organization
     venues AS (
         SELECT v.*
         FROM {{schema}}.venue v
@@ -30,11 +22,7 @@ WITH
         FROM venues
     ),
 
-/*
- * ------------------------------------------------------------------
- * Spaces belonging to the organization's venues
- * ------------------------------------------------------------------
- */
+    -- Spaces belonging to the organization's venues
     spaces AS (
         SELECT s.*
         FROM {{schema}}.space s
@@ -46,14 +34,7 @@ WITH
         FROM spaces
     ),
 
-/*
- * ------------------------------------------------------------------
- * Events belonging to the organization
- *
- * Event has its own org_uuid, so this is the authoritative
- * organization relationship.
- * ------------------------------------------------------------------
- */
+    -- Events belonging to the organization
     events AS (
         SELECT e.*
         FROM {{schema}}.event e
@@ -65,11 +46,7 @@ WITH
         FROM events
     ),
 
-/*
- * ------------------------------------------------------------------
- * Event dates
- * ------------------------------------------------------------------
- */
+    -- Event dates
     event_dates AS (
         SELECT ed.*
         FROM {{schema}}.event_date ed
@@ -81,24 +58,14 @@ WITH
         FROM event_dates
     ),
 
-/*
- * ------------------------------------------------------------------
- * Organization members
- * ------------------------------------------------------------------
- */
+    -- Organization members
     organization_members AS (
         SELECT oml.*
         FROM {{schema}}.organization_member_link oml
         JOIN params p ON p.org_uuid = oml.org_uuid
     ),
 
-/*
- * Users explicitly associated with the organization.
- *
- * This deliberately does NOT include users merely because they
- * created/modified an organization object.
- * ------------------------------------------------------------------
- */
+    -- Users explicitly associated with the organization
     organization_users AS (
         SELECT DISTINCT u.*
         FROM {{schema}}."user" u
@@ -108,17 +75,13 @@ WITH
 
             UNION
 
-            SELECT uol.user_uuid
-            FROM {{schema}}.user_organization_link uol
-            JOIN params p ON p.org_uuid = uol.org_uuid
+            SELECT oml.user_uuid
+            FROM {{schema}}.organization_member_link oml
+            JOIN params p ON p.org_uuid = oml.org_uuid
         )
     ),
 
-/*
- * ------------------------------------------------------------------
- * Organization access grants
- * ------------------------------------------------------------------
- */
+    -- Organization access grants
     organization_access_grants AS (
         SELECT oag.*
         FROM {{schema}}.organization_access_grants oag
@@ -127,13 +90,7 @@ WITH
                 OR p.org_uuid = oag.dst_org_uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * Organization partner requests
- *
- * Note: the DDL currently does not declare FKs here.
- * ------------------------------------------------------------------
- */
+    -- Organization partner requests
     organization_partner_requests AS (
         SELECT opr.*
         FROM {{schema}}.organization_partner_request opr
@@ -142,11 +99,7 @@ WITH
                 OR p.org_uuid = opr.to_org_uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * Event-related tables
- * ------------------------------------------------------------------
- */
+    -- Event-related tables
     event_links AS (
         SELECT el.*
         FROM {{schema}}.event_link el
@@ -165,14 +118,7 @@ WITH
         JOIN event_ids e ON e.uuid = uel.event_uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * Projection tables
- *
- * event_projection has an explicit org_uuid.
- * event_date_projection is connected through event_date.
- * ------------------------------------------------------------------
- */
+    -- Projection tables.
     event_projections AS (
         SELECT ep.*
         FROM {{schema}}.event_projection ep
@@ -185,44 +131,7 @@ WITH
         JOIN event_ids e ON e.uuid = edp.event_uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * User ↔ organization
- * ------------------------------------------------------------------
- */
-    user_organization_links AS (
-        SELECT uol.*
-        FROM {{schema}}.user_organization_link uol
-        JOIN params p ON p.org_uuid = uol.org_uuid
-    ),
-
-/*
- * ------------------------------------------------------------------
- * User ↔ venue
- * ------------------------------------------------------------------
- */
-    user_venue_links AS (
-        SELECT uvl.*
-        FROM {{schema}}.user_venue_link uvl
-        JOIN venue_ids v ON v.uuid = uvl.venue_uuid
-    ),
-
-/*
- * ------------------------------------------------------------------
- * User ↔ space
- * ------------------------------------------------------------------
- */
-    user_space_links AS (
-        SELECT usl.*
-        FROM {{schema}}.user_space_link usl
-        JOIN space_ids s ON s.uuid = usl.space_uuid
-    ),
-
-/*
- * ------------------------------------------------------------------
- * Favorite lists belonging to the organization
- * ------------------------------------------------------------------
- */
+    -- Favorite lists belonging to the organization
     favorite_lists AS (
         SELECT fl.*
         FROM {{schema}}.favorite_list fl
@@ -240,21 +149,11 @@ WITH
         JOIN favorite_list_ids fl ON fl.uuid = f.list_uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * Portals
- * ------------------------------------------------------------------
- */
-    portal2 AS (
-        SELECT p2.*
-        FROM {{schema}}.portal2 p2
-        JOIN params p ON p.org_uuid = p2.org_uuid
-    ),
-
-    portal_temp AS (
-        SELECT pt.*
-        FROM {{schema}}.portal_temp pt
-        JOIN params p ON p.org_uuid = pt.org_uuid
+    -- Portals
+    portal AS (
+        SELECT pr.*
+        FROM {{schema}}.portal pr
+        JOIN params p ON p.org_uuid = pr.org_uuid
     ),
 
     portal_org_allowlist AS (
@@ -269,37 +168,14 @@ WITH
         JOIN params p ON p.org_uuid = pob.org_uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * Display presets
- * ------------------------------------------------------------------
- */
+    -- Display presets
     display_presets AS (
         SELECT dp.*
         FROM {{schema}}.display_preset dp
         JOIN params p ON p.org_uuid = dp.org_uuid
     ),
 
-/*
- * ------------------------------------------------------------------
- * Pluto images
- *
- * pluto_image_link is polymorphic:
- *
- *   context      = 'organization'
- *   context_uuid = organization.uuid
- *
- *   context      = 'event'
- *   context_uuid = event.uuid
- *
- *   context      = 'venue'
- *   context_uuid = venue.uuid
- *
- *   context      = 'space'
- *   context_uuid = space.uuid
- *
- * ------------------------------------------------------------------
- */
+    -- Pluto images
     pluto_image_links AS (
         SELECT pil.*
         FROM {{schema}}.pluto_image_link pil
@@ -337,118 +213,120 @@ WITH
                       ON i.pluto_image_uuid = pc.pluto_image_uuid
     )
 
-/*
- * ==================================================================
- * Return all records
- * ==================================================================
- *
- * table_name tells us where each JSON record came from.
- */
+-- Return result
+-- table_name tells us where each JSON record came from
+
 SELECT 'organization' AS table_name, to_jsonb(x) AS record
 FROM org x
 
 UNION ALL
+
 SELECT 'venue', to_jsonb(x)
 FROM venues x
 
 UNION ALL
+
 SELECT 'space', to_jsonb(x)
 FROM spaces x
 
 UNION ALL
+
 SELECT 'event', to_jsonb(x)
 FROM events x
 
 UNION ALL
+
 SELECT 'event_date', to_jsonb(x)
 FROM event_dates x
 
 UNION ALL
+
 SELECT 'event_date_projection', to_jsonb(x)
 FROM event_date_projections x
 
 UNION ALL
+
 SELECT 'event_projection', to_jsonb(x)
 FROM event_projections x
 
 UNION ALL
+
 SELECT 'event_link', to_jsonb(x)
 FROM event_links x
 
 UNION ALL
+
 SELECT 'event_type_link', to_jsonb(x)
 FROM event_type_links x
 
 UNION ALL
+
 SELECT 'user_event_link', to_jsonb(x)
 FROM user_event_links x
 
 UNION ALL
+
 SELECT 'organization_member_link', to_jsonb(x)
 FROM organization_members x
 
 UNION ALL
-SELECT 'user_organization_link', to_jsonb(x)
-FROM user_organization_links x
 
-UNION ALL
 SELECT 'organization_access_grants', to_jsonb(x)
 FROM organization_access_grants x
 
 UNION ALL
+
 SELECT 'organization_partner_request', to_jsonb(x)
 FROM organization_partner_requests x
 
 UNION ALL
+
 SELECT 'user', to_jsonb(x)
 FROM organization_users x
 
 UNION ALL
-SELECT 'user_venue_link', to_jsonb(x)
-FROM user_venue_links x
 
-UNION ALL
-SELECT 'user_space_link', to_jsonb(x)
-FROM user_space_links x
-
-UNION ALL
 SELECT 'favorite_list', to_jsonb(x)
 FROM favorite_lists x
 
 UNION ALL
+
 SELECT 'favorite', to_jsonb(x)
 FROM favorites x
 
 UNION ALL
-SELECT 'portal2', to_jsonb(x)
-FROM portal2 x
+
+SELECT 'portal', to_jsonb(x)
+FROM portal x
 
 UNION ALL
-SELECT 'portal_temp', to_jsonb(x)
-FROM portal_temp x
 
-UNION ALL
 SELECT 'portal_org_allowlist', to_jsonb(x)
 FROM portal_org_allowlist x
 
 UNION ALL
+
 SELECT 'portal_org_blocklist', to_jsonb(x)
 FROM portal_org_blocklist x
 
 UNION ALL
+
 SELECT 'display_preset', to_jsonb(x)
 FROM display_presets x
 
 UNION ALL
+
 SELECT 'pluto_image_link', to_jsonb(x)
 FROM pluto_image_links x
 
 UNION ALL
+
 SELECT 'pluto_image', to_jsonb(x)
 FROM pluto_images x
 
 UNION ALL
+
 SELECT 'pluto_cache', to_jsonb(x)
 FROM pluto_cache x
 
-ORDER BY table_name;
+ORDER BY table_name

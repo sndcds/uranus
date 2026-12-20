@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+// TODO: Docs
+
 // NullableField wraps a value that can be null or absent in JSON.
 type NullableField[T any] struct {
 	Set   bool // true if field was present in JSON

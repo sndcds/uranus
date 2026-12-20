@@ -7,10 +7,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
+
+// TODO: Docs
 
 // Permission note:
 // - Caller must be authenticated
@@ -63,22 +65,17 @@ import (
 //   - 403 Forbidden: Caller lacks sufficient permissions.
 //   - 404 Not Found: Target member does not exist in the organization.
 //   - 500 Internal Server Error: Database or transaction failure.
+
 func (h *ApiHandler) AdminUpdateOrgMemberPermissions(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-org-member-permissions")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-org-member-permissions")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
-		return
-	}
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok { return }
 
-	memberUuid := gc.Param("memberUuid")
-	if memberUuid == "" {
-		apiRequest.Required("memberUuid is required")
-		return
-	}
+	memberUuid, ok := apiRequest.RequiredParam(gc, "memberUuid")
+	if !ok { return }
 
 	var inputReq struct {
 		Bit     int  `json:"bit"`
@@ -148,12 +145,15 @@ func (h *ApiHandler) AdminUpdateOrgMemberPermissions(gc *gin.Context) {
 
 		// Perform the bitwise update
 		bitUpdateQuery := fmt.Sprintf(`
-			UPDATE %s.user_organization_link
+			UPDATE %s.organization_member_link
 			SET permissions = CASE
-				WHEN $1 THEN permissions | (1::bigint << $2)
-				ELSE permissions & ~(1::bigint << $2)
-			END
-			WHERE user_uuid = $3::uuid AND org_uuid = $4::uuid
+				WHEN $1
+					THEN permissions | (1::bigint << $2)
+					ELSE permissions & ~(1::bigint << $2)
+				END
+			WHERE user_uuid = $3::uuid
+				AND org_uuid = $4::uuid
+				AND has_joined = TRUE
 			RETURNING permissions`,
 			h.DbSchema)
 
@@ -177,7 +177,7 @@ func (h *ApiHandler) AdminUpdateOrgMemberPermissions(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.InternalServerError()
 		return
 	}

@@ -7,13 +7,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminGetUserProfile(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-user-profile")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-user-profile")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -50,8 +52,10 @@ func (h *ApiHandler) AdminGetUserProfile(gc *gin.Context) {
 	apiRequest.Success(http.StatusOK, profile)
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateUserProfile(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-user-profile")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-user-profile")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -126,8 +130,10 @@ func (h *ApiHandler) AdminUpdateUserProfile(gc *gin.Context) {
 	apiRequest.SuccessNoData(http.StatusOK, "User profile updated successfully")
 }
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateUserProfileSettings(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-user-profile-settings")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-user-profile-settings")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 

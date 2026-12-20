@@ -6,12 +6,21 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// Purpose: Deletes a specific event date belonging to the specified event after
+// verifying the user's password and organization permissions.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Requires the authenticated user to re-enter their password.
+//   - Requires UserPermDeleteEvent for the organization associated with the event.
+
 func (h *ApiHandler) AdminDeleteEventDate(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-delete-event-date")
+	apiRequest := api_utils.NewRequest(gc, "admin-delete-event-date")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -21,23 +30,21 @@ func (h *ApiHandler) AdminDeleteEventDate(gc *gin.Context) {
 		return
 	}
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		apiRequest.Required("eventUuid is required")
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("event_uuid", eventUuid)
 
-	eventDateUuid := gc.Param("dateUuid")
-	if eventDateUuid == "" {
-		apiRequest.Required("dateUuid is required")
+	eventDateUuid, ok := apiRequest.RequiredParam(gc, "dateUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("event_date_uuid", eventDateUuid)
 
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-
-		// Permission check
 		orgUuid, err := h.GetOrgUuidByEventUuidTx(gc, tx, eventUuid)
 		if err != nil {
 			return TxInternalError(err)
@@ -48,8 +55,10 @@ func (h *ApiHandler) AdminDeleteEventDate(gc *gin.Context) {
 			return txErr
 		}
 
-		query := fmt.Sprintf(
-			`DELETE FROM %s.event_date WHERE uuid = $1::uuid AND event_uuid = $2::uuid`,
+		query := fmt.Sprintf(`
+			DELETE FROM %s.event_date
+		   	WHERE uuid = $1::uuid
+				AND event_uuid = $2::uuid`,
 			h.DbSchema,
 		)
 		cmdTag, err := tx.Exec(ctx, query, eventDateUuid, eventUuid)
@@ -68,7 +77,7 @@ func (h *ApiHandler) AdminDeleteEventDate(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Message)
 		return
 	}

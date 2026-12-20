@@ -5,13 +5,29 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
+	"github.com/sndcds/uranus/model"
 )
+
+// Purpose: Retrieves all venues and their associated spaces that can be chosen
+// for events of the specified organization.
+// Groups spaces under their respective venues and returns the result as a
+// structured response.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Retrieves venues based on the OrgPermChooseVenue permission.
+//   - Permission filtering is handled by SqlAdminGetOrgChoosableVenues.
+
+// TODO:
+//   - Check rows.Err() after iterating over the query results.
+//   - Consider sorting venues and spaces for a deterministic response order.
 
 // AdminGetOrgChoosableVenues returns all venues that can be chosen for events of an organization.
 func (h *ApiHandler) AdminGetOrgChoosableVenues(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-org-choosable-venues")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-org-choosable-venues")
 	ctx := gc.Request.Context()
 
 	type VenueSpaceRow struct {
@@ -23,46 +39,41 @@ func (h *ApiHandler) AdminGetOrgChoosableVenues(gc *gin.Context) {
 		SpaceName   *string         `db:"space_name"`
 		City        *string         `db:"city"`
 		Country     *string         `db:"country"`
+		Point       *string         `db:"point"`
 		Scope       string          `db:"scope"`
 		Permissions app.Permissions `db:"permissions"`
 	}
 
-	type SpaceDTO struct {
-		Uuid string `json:"uuid"`
-		Name string `json:"name"`
-	}
-
-	type VenueDTO struct {
-		Uuid    string     `json:"uuid"`
-		Name    string     `json:"name"`
-		OrgUuid string     `json:"org_uuid"`
-		City    string     `json:"city"`
-		Country string     `json:"country"`
-		Scope   string     `json:"scope"`
-		Spaces  []SpaceDTO `json:"spaces"`
-	}
-
 	type Response struct {
-		Venues []VenueDTO `json:"venues"`
+		Venues []model.VenueInfo `json:"venues"`
 	}
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
 
+	var venues []model.VenueInfo
+
 	txErr := WithTransaction(ctx, h.DbPool, func(tx pgx.Tx) *ApiTxError {
-		rows, err := tx.Query(ctx, app.UranusInstance.SqlAdminChoosableVenues, orgUuid, app.OrgPermChooseVenue)
+		rows, err := tx.Query(
+			ctx,
+			app.UranusInstance.SqlAdminGetOrgChoosableVenues,
+			orgUuid,
+			app.OrgPermChooseVenue)
+
 		if err != nil {
-			debugf(err.Error())
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
 			return TxInternalError(nil)
 		}
+
 		defer rows.Close()
 
-		venuesMap := make(map[string]*VenueDTO)
+		venuesMap := make(map[string]*model.VenueInfo)
+
 		for rows.Next() {
 			var vs VenueSpaceRow
+
 			err := rows.Scan(
 				&vs.OrgUuid,
 				&vs.OrgName,
@@ -72,11 +83,13 @@ func (h *ApiHandler) AdminGetOrgChoosableVenues(gc *gin.Context) {
 				&vs.SpaceName,
 				&vs.City,
 				&vs.Country,
+				&vs.Point,
 				&vs.Scope,
 				&vs.Permissions,
 			)
+
 			if err != nil {
-				debugf(err.Error())
+				debugf("%s, %s", apiRequest.ResponseType, err.Error())
 				return TxInternalError(nil)
 			}
 
@@ -84,28 +97,22 @@ func (h *ApiHandler) AdminGetOrgChoosableVenues(gc *gin.Context) {
 				venue, ok := venuesMap[*vs.VenueUuid]
 
 				if !ok {
-					city := ""
-					if vs.City != nil {
-						city = *vs.City
-					}
-					country := ""
-					if vs.Country != nil {
-						country = *vs.Country
-					}
-					venue = &VenueDTO{
+					venue = &model.VenueInfo{
 						Uuid:    *vs.VenueUuid,
 						Name:    *vs.VenueName,
 						OrgUuid: *vs.OrgUuid,
-						City:    city,
-						Country: country,
+						City:    vs.City,
+						Country: vs.Country,
 						Scope:   vs.Scope,
-						Spaces:  []SpaceDTO{},
+						Point:   vs.Point,
+						Spaces:  []model.ChoosableSpaceInfo{},
 					}
 					venuesMap[*vs.VenueUuid] = venue
 				}
+
 				// Add space (if exists)
 				if vs.SpaceUuid != nil && vs.SpaceName != nil {
-					venue.Spaces = append(venue.Spaces, SpaceDTO{
+					venue.Spaces = append(venue.Spaces, model.ChoosableSpaceInfo{
 						Uuid: *vs.SpaceUuid,
 						Name: *vs.SpaceName,
 					})
@@ -113,17 +120,20 @@ func (h *ApiHandler) AdminGetOrgChoosableVenues(gc *gin.Context) {
 			}
 		}
 
-		venues := make([]VenueDTO, 0, len(venuesMap))
+		venues = make([]model.VenueInfo, 0, len(venuesMap))
 		for _, v := range venuesMap {
 			venues = append(venues, *v)
 		}
 
-		apiRequest.Success(http.StatusOK, Response{Venues: venues})
 		return nil
 	})
 
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
+
+	apiRequest.SetMeta("venue_count", len(venues))
+	apiRequest.Success(http.StatusOK, Response{Venues: venues})
 }

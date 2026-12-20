@@ -4,25 +4,30 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// PermissionNote: User must be authenticated.
-// PermissionChecks: Enforced in SQL; no additional checks needed in Go.
-// Verified: 2026-05-10, Roald
+// Purpose: Retrieves all favorite lists belonging to the specified organization
+// that are accessible to the authenticated user.
+
+// Status: Active
+// Tested: Not verified
+// Permission checks:
+//   - Requires an authenticated user.
+//   - User-specific access is applied by SqlAdminGetFavoriteLists.
 
 func (h *ApiHandler) AdminGetFavoriteLists(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-favorite-lists")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-favorite-lists")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("orgUuid is required")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
+
 	apiRequest.SetMeta("org_uuid", orgUuid)
 
 	query := app.UranusInstance.SqlAdminGetFavoriteLists

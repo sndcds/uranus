@@ -2,6 +2,31 @@ package model
 
 import "time"
 
+const (
+	EventReleaseStatusDraft       = "draft"
+	EventReleaseStatusReview      = "review"
+	EventReleaseStatusReleased    = "released"
+	EventReleaseStatusCancelled   = "cancelled"
+	EventReleaseStatusDeferred    = "deferred"
+	EventReleaseStatusRescheduled = "rescheduled"
+)
+
+var EventPublicReleaseStatuses = []string{
+	EventReleaseStatusReleased,
+	EventReleaseStatusCancelled,
+	EventReleaseStatusDeferred,
+	EventReleaseStatusRescheduled,
+}
+
+var EventAdminReleaseStatuses = []string{
+	EventReleaseStatusDraft,
+	EventReleaseStatusReview,
+	EventReleaseStatusReleased,
+	EventReleaseStatusCancelled,
+	EventReleaseStatusDeferred,
+	EventReleaseStatusRescheduled,
+}
+
 type EventTicketFlag string
 
 const (
@@ -51,15 +76,6 @@ type EventType struct {
 	TypeName  *string `json:"type_name,omitempty"`
 	Genre     int     `json:"genre_id"`
 	GenreName *string `json:"genre_name,omitempty"`
-}
-
-type VenueInfo struct {
-	VenueUuid string  `json:"venue_uuid"`
-	VenueName *string `json:"venue_name"`
-	SpaceUuid *string `json:"space_uuid"`
-	SpaceName *string `json:"space_name"`
-	City      *string `json:"city"`
-	Country   *string `json:"country"`
 }
 
 type EventDate struct {
@@ -306,4 +322,60 @@ type UserEventNotification struct {
 	NoEventType         bool `db:"no_event_type" json:"no_event_type"`
 	NoTitle             bool `db:"no_title" json:"no_title"`
 	NoUpcomingDate      bool `db:"no_upcoming_date" json:"no_upcoming_date"`
+}
+
+type EventFilterParams struct {
+	Offset       *int64 `json:"offset,omitempty"`
+	Limit        *int64 `json:"limit,omitempty"`
+	ReverseOrder bool   `json:"reverse_order,omitempty"`
+	Start        string `json:"start,omitempty"`
+	End          string `json:"end,omitempty"`
+	Time         string `json:"time,omitempty"`
+	Categories   []int  `json:"categories,omitempty"`
+
+	Search string `json:"search,omitempty"`
+	Venue  string `json:"venue,omitempty"`
+
+	SpaceTypes []string `json:"space_types,omitempty"`
+	Countries  []string `json:"countries,omitempty"`
+
+	PostalCode string `json:"postal_code,omitempty"`
+	Title      string `json:"title,omitempty"`
+	City       string `json:"city,omitempty"`
+
+	EventTypes []int    `json:"event_types,omitempty"`
+	Genres     []int    `json:"genres,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
+
+	Accessibility string `json:"accessibility,omitempty"`
+	VisitorInfos  string `json:"visitor_infos,omitempty"`
+
+	Age   string `json:"age,omitempty"`
+	Price string `json:"price,omitempty"`
+
+	Lon    *float64 `json:"lon,omitempty"`
+	Lat    *float64 `json:"lat,omitempty"`
+	Radius *float64 `json:"radius,omitempty"`
+	BBox   *BBox    `json:"bbox,omitempty"`
+
+	LastEventStartAt  string `json:"last_event_start_at,omitempty"`
+	LastEventDateUuid string `json:"last_event_date_uuid,omitempty"`
+
+	Lang               string `json:"lang,omitempty"`
+	PortalUuid         string `json:"portal,omitempty"`
+	PortalGeometryUuid string `json:"geometry,omitempty"`
+
+	OrgUuids   []string `json:"org_uuids,omitempty"`
+	VenueUuids []string `json:"venue_uuids,omitempty"`
+	SpaceUuids []string `json:"space_uuids,omitempty"`
+	EventUuids []string `json:"event_uuids,omitempty"`
+
+	GeolistRegion string `json:"geolist_region,omitempty"`
+}
+
+type EventDateQueryParams struct {
+	EventUuid string
+	DateUuid  string
+	Lang      string
+	DateMatch bool
 }

@@ -7,19 +7,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
-	"github.com/sndcds/grains/grains_uuid"
+	api_utils "github.com/sndcds/uranus-utils/api"
+	"github.com/sndcds/uranus-utils/uuid"
 	"github.com/sndcds/uranus/app"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) AdminUpdateEventDates(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-update-event-dates")
+	apiRequest := api_utils.NewRequest(gc, "admin-update-event-dates")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	eventUuid := gc.Param("eventUuid")
-	if eventUuid == "" {
-		apiRequest.Required("eventUuid is required")
+	eventUuid, ok := apiRequest.RequiredParam(gc, "eventUuid")
+	if !ok {
 		return
 	}
 
@@ -96,7 +97,7 @@ func (h *ApiHandler) AdminUpdateEventDates(gc *gin.Context) {
 			if err := rows.Scan(&uuid); err != nil {
 				return &ApiTxError{
 					Code: http.StatusInternalServerError,
-					Err: fmt.Errorf("scan deleted event date uuid failed: %w", err),
+					Err:  fmt.Errorf("scan deleted event date uuid failed: %w", err),
 				}
 			}
 		}
@@ -104,7 +105,7 @@ func (h *ApiHandler) AdminUpdateEventDates(gc *gin.Context) {
 		if err := rows.Err(); err != nil {
 			return &ApiTxError{
 				Code: http.StatusInternalServerError,
-				Err: fmt.Errorf("reading deleted event date rows failed: %w", err),
+				Err:  fmt.Errorf("reading deleted event date rows failed: %w", err),
 			}
 		}
 
@@ -142,7 +143,7 @@ func (h *ApiHandler) AdminUpdateEventDates(gc *gin.Context) {
 				}
 			} else {
 				// INSERT
-				eventDateUuid, err := grains_uuid.Uuidv7String()
+				eventDateUuid, err := uuid7_utils.Uuidv7String()
 				if err != nil {
 					return &ApiTxError{
 						Code: http.StatusInternalServerError,
@@ -199,7 +200,7 @@ func (h *ApiHandler) AdminUpdateEventDates(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}

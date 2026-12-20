@@ -8,18 +8,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
-// PermissionNote: User must be authenticated.
-// Only returns venues for the organization if the authenticated user is linked via `user_organization_link`.
+// TODO: Docs
+
+// Permission note: User must be authenticated.
+// Only returns venues for the organization if the authenticated user is linked via `organization_member_link`.
 // If the user is not linked, returns HTTP 403 Forbidden.
-// PermissionChecks: Already enforced in SQL.
+// Permission checks: Already enforced in SQL.
 // Verified: 2026-01-12, Roald
 
 func (h *ApiHandler) AdminGetOrgVenues(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "admin-get-org-venues")
+	apiRequest := api_utils.NewRequest(gc, "admin-get-org-venues")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
@@ -45,9 +47,8 @@ func (h *ApiHandler) AdminGetOrgVenues(gc *gin.Context) {
 		Spaces             []SpaceInfo `json:"spaces"`
 	}
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Error(http.StatusBadRequest, "invalid orgUuid")
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok {
 		return
 	}
 
@@ -132,7 +133,7 @@ func (h *ApiHandler) AdminGetOrgVenues(gc *gin.Context) {
 	})
 
 	if txErr != nil {
-		debugf(txErr.Error())
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.InternalServerError()
 		return
 	}

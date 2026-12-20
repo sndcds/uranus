@@ -1,4 +1,5 @@
 UPDATE {{schema}}.venue
+
 SET
     name = $2,
     description = $3,
@@ -15,4 +16,5 @@ SET
     state = $14,
     point = ST_SetSRID(ST_MakePoint($15, $16), 4326),
     modified_by = $17
+
 WHERE uuid = $1

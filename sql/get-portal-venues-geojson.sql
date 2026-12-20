@@ -16,21 +16,21 @@ SELECT
             THEN format(
                 '{{base_api_url}}/api/image/%s',
                 pil.pluto_image_uuid::text
-                 )
-        ELSE NULL
+            )
+            ELSE NULL
         END AS logo_url
 
 FROM {{schema}}.venue v
 
 LEFT JOIN {{schema}}.pluto_image_link pil
     ON pil.context = 'venue'
-        AND pil.context_uuid = v.uuid
-        AND pil.identifier = 'main_logo'
+    AND pil.context_uuid = v.uuid
+    AND pil.identifier = 'main_logo'
 
 LEFT JOIN {{schema}}.venue_type vt
     ON vt.key = v.type
 
-JOIN {{schema}}.portal2 p
+JOIN {{schema}}.portal p
     ON p.uuid = $5::uuid
 
 LEFT JOIN {{schema}}.portal_geometry pg

@@ -15,6 +15,7 @@ WITH child_type_counts AS (
     FROM child_type_counts
     GROUP BY parent_uuid
 )
+
 SELECT
     g.uuid::text,
     g.parent_uuid::text,
@@ -25,10 +26,15 @@ SELECT
     g.type,
     ST_AsGeoJSON(g.geometry)::jsonb AS geometry,
     COALESCE(ct.child_types, '[]'::jsonb) AS child_types
-FROM {{schema}}.portal2 p
+
+FROM {{schema}}.portal p
+
 LEFT JOIN {{schema}}.portal_geometry g
     ON g.portal_uuid = p.uuid
+
 LEFT JOIN child_types ct
     ON ct.parent_uuid = g.uuid
+
 WHERE p.uuid = $1::uuid
-ORDER BY COALESCE(g."order", 0), g.name, g.uuid;
+
+ORDER BY COALESCE(g."order", 0), g.name, g.uuid

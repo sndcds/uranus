@@ -7,11 +7,11 @@ import (
 	"github.com/sndcds/uranus/app"
 )
 
-// TODO: Review code
+// TODO: Docs
 
 func (h *ApiHandler) GetChoosableEventTypes(gc *gin.Context) {
 	ctx := gc.Request.Context()
-	query := app.UranusInstance.SqlChoosableEventTypes
+	query := app.UranusInstance.SqlGetChoosableEventTypes
 
 	lang := gc.DefaultQuery("lang", "en")
 	rows, err := h.DbPool.Query(ctx, query, lang)

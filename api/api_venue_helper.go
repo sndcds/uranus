@@ -1,6 +1,6 @@
 package api
 
-// TODO: Review code
+// TODO: Docs
 
 import (
 	"fmt"

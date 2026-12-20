@@ -7,29 +7,30 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
+// GetGeoCountries returns the available geographic country data.
+//
+// Purpose:
+//   - Retrieves country data using the configured geographic country query.
+//   - Includes all non-null fields returned by the database.
+//   - Returns the countries as a JSON array of objects.
+//   - Returns an empty array when no countries are available.
+//
+// Status: Active
+// Tested: Not verified
 func (h *ApiHandler) GetGeoCountries(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-geo-countries")
+	apiRequest := api_utils.NewRequest(gc, "get-geo-countries")
 	ctx := gc.Request.Context()
-
-	lang := gc.DefaultQuery("lang", "de")
-
-	apiRequest.SetMeta(
-		"language",
-		lang,
-	)
-
-	query := app.UranusInstance.SqlGetGeoCountries
 
 	rows, err := h.DbPool.Query(
 		ctx,
-		query,
+		app.UranusInstance.SqlGetGeoCountries,
 	)
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -37,16 +38,12 @@ func (h *ApiHandler) GetGeoCountries(gc *gin.Context) {
 
 	fieldDescriptions := rows.FieldDescriptions()
 
-	countries := make(
-		[]map[string]interface{},
-		0,
-	)
+	countries := make([]map[string]interface{}, 0)
 
 	for rows.Next() {
-
 		values, err := rows.Values()
 		if err != nil {
-			debugf(err.Error())
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
 			apiRequest.InternalServerError()
 			return
 		}
@@ -69,41 +66,42 @@ func (h *ApiHandler) GetGeoCountries(gc *gin.Context) {
 	}
 
 	if err := rows.Err(); err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
 
 	apiRequest.Success(
 		http.StatusOK,
-		countries,
+		gin.H{
+			"country_count": len(countries),
+			"countries":     countries,
+		},
 	)
 }
 
+// GetGeoCountryStates returns the available geographic states or regions of a
+// country.
+//
+// Purpose:
+//   - Requires a country slug as a request parameter.
+//   - Retrieves the geographic states or regions associated with the specified
+//     country.
+//   - Includes all non-null fields returned by the database.
+//   - Returns the country slug as response metadata.
+//   - Returns the states as a JSON array of objects.
+//   - Returns an empty array when no states are available.
+//
+// Status: Active
+// Tested: Not verified
 func (h *ApiHandler) GetGeoCountryStates(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-geo-country-states")
+	apiRequest := api_utils.NewRequest(gc, "get-geo-country-states")
 	ctx := gc.Request.Context()
 
-	countrySlug := gc.Param("country_slug")
-	if countrySlug == "" {
-		apiRequest.Required("parameter country_slug is required")
+	countrySlug, ok := apiRequest.RequiredParam(gc, "countrySlug")
+	if !ok {
 		return
 	}
-
-	apiRequest.SetMeta(
-		"country_slug",
-		countrySlug,
-	)
-
-	lang := gc.DefaultQuery(
-		"lang",
-		"de",
-	)
-
-	apiRequest.SetMeta(
-		"language",
-		lang,
-	)
 
 	query := app.UranusInstance.SqlGetGeoCountryStates
 
@@ -113,7 +111,7 @@ func (h *ApiHandler) GetGeoCountryStates(gc *gin.Context) {
 		countrySlug,
 	)
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
@@ -121,16 +119,13 @@ func (h *ApiHandler) GetGeoCountryStates(gc *gin.Context) {
 
 	fieldDescriptions := rows.FieldDescriptions()
 
-	states := make(
-		[]map[string]interface{},
-		0,
-	)
+	states := make([]map[string]interface{}, 0)
 
 	for rows.Next() {
 		values, err := rows.Values()
 
 		if err != nil {
-			debugf(err.Error())
+			debugf("%s, %s", apiRequest.ResponseType, err.Error())
 			apiRequest.InternalServerError()
 			return
 		}
@@ -153,35 +148,51 @@ func (h *ApiHandler) GetGeoCountryStates(gc *gin.Context) {
 	}
 
 	if err := rows.Err(); err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
 
 	apiRequest.Success(
 		http.StatusOK,
-		states,
+		gin.H{
+			"country": gin.H{
+				"slug": countrySlug,
+			},
+			"state_count": len(states),
+			"states":      states,
+		},
 	)
 }
 
+// GetGeoStateRegions returns the available geographic regions of a state within
+// a country.
+//
+// Purpose:
+//   - Requires a country slug and a state slug as request parameters.
+//   - Retrieves the country and state names associated with the supplied slugs.
+//   - Returns the country and state names as response metadata.
+//   - Retrieves the geographic regions belonging to the specified country and
+//     state.
+//   - Includes all non-null fields returned by the database.
+//   - Returns the regions as a JSON array of objects.
+//   - Returns an empty array when no regions are available.
+//
+// Status: Active
+// Tested: Not verified
 func (h *ApiHandler) GetGeoStateRegions(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-geo-state-regions")
+	apiRequest := api_utils.NewRequest(gc, "get-geo-state-regions")
 	ctx := gc.Request.Context()
 
-	countrySlug := gc.Param("country_slug")
-	if countrySlug == "" {
-		apiRequest.Required("parameter country_slug is required")
+	countrySlug, ok := apiRequest.RequiredParam(gc, "countrySlug")
+	if !ok {
 		return
 	}
 
-	stateSlug := gc.Param("state_slug")
-	if stateSlug == "" {
-		apiRequest.Required("parameter state_slug is required")
+	stateSlug, ok := apiRequest.RequiredParam(gc, "stateSlug")
+	if !ok {
 		return
 	}
-
-	apiRequest.SetMeta("country_slug", countrySlug)
-	apiRequest.SetMeta("state_slug", stateSlug)
 
 	var countryName *string
 	var stateName *string
@@ -198,12 +209,10 @@ func (h *ApiHandler) GetGeoStateRegions(gc *gin.Context) {
 		&regionName,
 	)
 	if err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
-	apiRequest.SetMeta("country_name", countryName)
-	apiRequest.SetMeta("state_name", stateName)
 
 	query := app.UranusInstance.SqlGetGeoStateRegions
 	rows, err := h.DbPool.Query(ctx, query, countrySlug, stateSlug)
@@ -237,21 +246,46 @@ func (h *ApiHandler) GetGeoStateRegions(gc *gin.Context) {
 	}
 
 	if err := rows.Err(); err != nil {
-		debugf(err.Error())
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
 		apiRequest.InternalServerError()
 		return
 	}
 
-	apiRequest.Success(http.StatusOK, regions)
+	apiRequest.Success(
+		http.StatusOK,
+		gin.H{
+			"country": gin.H{
+				"slug": countrySlug,
+				"name": countryName,
+			},
+			"state": gin.H{
+				"slug": stateSlug,
+				"name": stateName,
+			},
+			"region_count": len(regions),
+			"regions":      regions,
+		},
+	)
 }
 
+// GetGeoRegion returns detailed geographic information about a region within a state and country.
+//
+// Purpose:
+//   - Identifies the region using the country, state, and region slugs from the URL.
+//   - Retrieves the country, state, and region codes, names, and slugs.
+//   - Includes the region's geographic geometry as a GeoJSON value.
+//   - Returns the country, state, and region as a structured JSON response.
+//   - Returns Not Found if the requested geographic region does not exist.
+//
+// Status: Active
+// Tested: Not verified
 func (h *ApiHandler) GetGeoRegion(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-geo-region")
+	apiRequest := api_utils.NewRequest(gc, "get-geo-region")
 	ctx := gc.Request.Context()
 
-	countrySlug := gc.Param("country_slug")
-	stateSlug := gc.Param("state_slug")
-	regionSlug := gc.Param("region_slug")
+	countrySlug := gc.Param("countrySlug")
+	stateSlug := gc.Param("stateSlug")
+	regionSlug := gc.Param("regionSlug")
 
 	query := app.UranusInstance.SqlGetGeoRegion
 

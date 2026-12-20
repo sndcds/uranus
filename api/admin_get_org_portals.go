@@ -6,25 +6,24 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
-// PermissionNote: User must be authenticated.
-// PermissionChecks: TODO
+// TODO: Docs
+
+// Permission note: User must be authenticated.
+// Permission checks: TODO
 // Verified: TODO
 
 func (h *ApiHandler) AdminGetOrgPortals(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "get-user-org-portals-list")
+	apiRequest := api_utils.NewRequest(gc, "get-user-org-portals-list")
 	ctx := gc.Request.Context()
 	userUuid := h.userUuid(gc)
 
-	orgUuid := gc.Param("orgUuid")
-	if orgUuid == "" {
-		apiRequest.Required("missing parameter orgUuid")
-		return
-	}
+	orgUuid, ok := apiRequest.RequiredParam(gc, "orgUuid")
+	if !ok { return }
 
 	var portals []model.AdminListPortal
 	var orgPermissions app.Permissions
@@ -79,6 +78,7 @@ func (h *ApiHandler) AdminGetOrgPortals(gc *gin.Context) {
 	})
 
 	if txErr != nil {
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		apiRequest.Error(txErr.Code, txErr.Error())
 		return
 	}
@@ -86,5 +86,5 @@ func (h *ApiHandler) AdminGetOrgPortals(gc *gin.Context) {
 	canAddPortal := orgPermissions.Has(app.UserPermAddPortal)
 	apiRequest.SetMeta("can_add_portal", canAddPortal)
 	apiRequest.SetMeta("total_portals", len(portals))
-	apiRequest.Success(http.StatusOK, portals)
+	apiRequest.Success(http.StatusOK, gin.H{"portals": portals})
 }

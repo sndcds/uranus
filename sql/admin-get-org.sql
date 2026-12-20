@@ -18,9 +18,14 @@ SELECT
     ST_X(o.point) AS lon,
     ST_Y(o.point) AS lat,
     img.images
+
 FROM {{schema}}.organization o
-JOIN {{schema}}.user_organization_link uol
-ON uol.org_uuid = o.uuid AND uol.user_uuid = $2
+
+JOIN {{schema}}.organization_member_link oml
+    ON oml.org_uuid = o.uuid
+    AND oml.user_uuid = $2
+    AND oml.has_joined = TRUE
+
 LEFT JOIN LATERAL(
     SELECT COALESCE(
         jsonb_object_agg(
@@ -37,10 +42,14 @@ LEFT JOIN LATERAL(
         ),
         '{}'::jsonb
     ) AS images
+
     FROM {{schema}}.pluto_image_link pil
+
     JOIN {{schema}}.pluto_image pi
-    ON pi.uuid = pil.pluto_image_uuid
+        ON pi.uuid = pil.pluto_image_uuid
+
     WHERE pil.context = 'organization'
-    AND pil.context_uuid = o.uuid
+        AND pil.context_uuid = o.uuid
 ) img ON true
+
 WHERE o.uuid = $1

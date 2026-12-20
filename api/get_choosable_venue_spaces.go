@@ -1,64 +1,68 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 )
 
-// TODO: Review code
-
+// GetChoosableVenueSpaces returns the available spaces for a given venue.
+//
+// Purpose:
+//   - Returns the list of selectable venue spaces.
+//   - Filters spaces by venue.
+//
+// Status: Active
+// Tested: Verified
 func (h *ApiHandler) GetChoosableVenueSpaces(gc *gin.Context) {
+	apiRequest := api_utils.NewRequest(gc, "get-choosable-venue-spaces")
 	ctx := gc.Request.Context()
 
-	venueIdStr := gc.Param("venueId")
-	venueId, err := strconv.Atoi(venueIdStr)
-	if err != nil {
-		gc.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	venueUuid, ok := apiRequest.RequiredParam(gc, "venueUuid")
+	if !ok {
 		return
 	}
 
-	query := app.UranusInstance.SqlChoosableVenueSpaces
-	rows, err := h.DbPool.Query(ctx, query, venueId)
+	apiRequest.SetMeta("venue_uuid", venueUuid)
+
+	query := app.UranusInstance.SqlGetChoosableVenueSpaces
+	rows, err := h.DbPool.Query(ctx, query, venueUuid)
 	if err != nil {
-		gc.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.InternalServerError()
 		return
 	}
 	defer rows.Close()
 
-	// TODO: Rename temp struct
-	type Venue struct {
-		Id   int64   `json:"id"`
+	type Space struct {
+		Uuid string  `json:"uuid"`
 		Name *string `json:"name"`
 	}
 
-	var venues []Venue
+	spaces := make([]Space, 0)
 
 	for rows.Next() {
-		var venue Venue
+		var space Space
 		if err := rows.Scan(
-			&venue.Id,
-			&venue.Name,
+			&space.Uuid,
+			&space.Name,
 		); err != nil {
-			fmt.Println(err.Error())
-			gc.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			debugf(err.Error())
+			apiRequest.InternalServerError()
 			return
 		}
-		venues = append(venues, venue)
+
+		spaces = append(spaces, space)
 	}
 
 	if err := rows.Err(); err != nil {
-		gc.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		debugf("%s, %s", apiRequest.ResponseType, err.Error())
+		apiRequest.InternalServerError()
 		return
 	}
 
-	if len(venues) == 0 {
-		gc.JSON(http.StatusOK, []Venue{})
-		return
-	}
-
-	gc.JSON(http.StatusOK, venues)
+	apiRequest.SetMeta("space_count", len(spaces))
+	apiRequest.Success(http.StatusOK, spaces)
 }

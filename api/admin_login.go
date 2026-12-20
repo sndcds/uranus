@@ -7,13 +7,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/grains/grains_api"
+	api_utils "github.com/sndcds/uranus-utils/api"
 	"github.com/sndcds/uranus/app"
 	"github.com/sndcds/uranus/model"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) Login(gc *gin.Context) {
-	apiRequest := grains_api.NewRequest(gc, "login")
+	apiRequest := api_utils.NewRequest(gc, "login")
 	// Browsers must originate from the same allowlist as credentialed CORS.
 	if (gc.GetHeader("Origin") != "" ||
 		gc.GetHeader("Referer") != "" ||
@@ -95,7 +97,7 @@ func (h *ApiHandler) Login(gc *gin.Context) {
 		return h.insertRefreshToken(gc.Request.Context(), tx, pair, pair.refreshClaims.ID)
 	})
 	if txErr != nil {
-		debugf("login transaction failed: %v", txErr)
+		debugf("%s, %s", apiRequest.ResponseType, txErr.Error())
 		if txErr.Code == http.StatusUnauthorized {
 			apiRequest.Error(http.StatusUnauthorized, "invalid email or password")
 		} else {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 )
 
+// TODO: Docs
+
 func (h *ApiHandler) GetOrgEmail(ctx context.Context, orgUuid string) (string, error) {
 	query := fmt.Sprintf(`
 		SELECT contact_email

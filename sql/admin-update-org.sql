@@ -1,4 +1,5 @@
 UPDATE {{schema}}.organization
+
 SET
     name = $2,
     description = $3,
@@ -16,4 +17,5 @@ SET
     address_addition = $15,
     point = ST_SetSRID(ST_MakePoint($16, $17), 4326),
     modified_by = $18
+
 WHERE uuid = $1
