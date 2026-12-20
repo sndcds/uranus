@@ -11,6 +11,10 @@ import (
 // StoreExchangeRates stores exchange rates in PostgreSQL.
 //
 // Existing rates for the same date and currency are updated.
+//
+// The function does not commit or roll back the supplied transaction.
+// If an error occurs, the caller is responsible for rolling back
+// the transaction.
 func StoreExchangeRates(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -18,6 +22,38 @@ func StoreExchangeRates(
 ) error {
 	if len(rates) == 0 {
 		return nil
+	}
+
+	// Validate all rates before starting the batch.
+	seen := make(map[string]struct{}, len(rates))
+
+	for i, rate := range rates {
+		if rate.Date.IsZero() {
+			return fmt.Errorf(
+				"exchange rate at index %d has no date",
+				i,
+			)
+		}
+
+		if err := validateExchangeRate(rate); err != nil {
+			return fmt.Errorf(
+				"invalid exchange rate at index %d: %w",
+				i,
+				err,
+			)
+		}
+
+		key := rate.Date.Format("2006-01-02") + ":" + rate.Currency
+
+		if _, exists := seen[key]; exists {
+			return fmt.Errorf(
+				"duplicate exchange rate for %s on %s",
+				rate.Currency,
+				rate.Date.Format("2006-01-02"),
+			)
+		}
+
+		seen[key] = struct{}{}
 	}
 
 	const query = `
@@ -88,6 +124,14 @@ func GetExchangeRates(
 
 	if len(currencies) == 0 {
 		return rates, nil
+	}
+
+	if date.IsZero() {
+		return nil, fmt.Errorf("exchange rate date is missing")
+	}
+
+	if tx == nil {
+		return nil, fmt.Errorf("database transaction is nil")
 	}
 
 	// Validate and remove duplicate currency codes.
@@ -189,6 +233,15 @@ func GetExchangeRate(
 	currency string,
 	date time.Time,
 ) (*ExchangeRate, error) {
+
+	if err := validateCurrencyCode(currency); err != nil {
+		return nil, fmt.Errorf("invalid currency: %w", err)
+	}
+
+	if date.IsZero() {
+		return nil, fmt.Errorf("exchange rate date is missing")
+	}
+
 	const query = `
 		SELECT
 			date,
@@ -232,6 +285,11 @@ func GetLatestExchangeRate(
 	tx pgx.Tx,
 	currency string,
 ) (*ExchangeRate, error) {
+
+	if err := validateCurrencyCode(currency); err != nil {
+		return nil, fmt.Errorf("invalid currency: %w", err)
+	}
+
 	const query = `
 		SELECT
 			date,
