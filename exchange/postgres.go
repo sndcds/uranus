@@ -71,6 +71,105 @@ func StoreExchangeRates(
 	return nil
 }
 
+// GetExchangeRates returns exchange rates for all requested currencies
+// using the latest common reference date on or before the given date.
+//
+// All returned rates have the same reference date.
+//
+// If no common reference date exists, pgx.ErrNoRows is returned.
+// An empty currency list returns an empty map.
+func GetExchangeRates(
+	ctx context.Context,
+	tx pgx.Tx,
+	currencies []string,
+	date time.Time,
+) (map[string]ExchangeRate, error) {
+	rates := make(map[string]ExchangeRate)
+
+	if len(currencies) == 0 {
+		return rates, nil
+	}
+
+	// Validate and remove duplicate currency codes.
+	uniqueCurrencies := make([]string, 0, len(currencies))
+	seen := make(map[string]struct{}, len(currencies))
+
+	for _, currency := range currencies {
+		if err := validateCurrencyCode(currency); err != nil {
+			return nil, fmt.Errorf("invalid currency %q: %w", currency, err)
+		}
+
+		if _, exists := seen[currency]; exists {
+			continue
+		}
+
+		seen[currency] = struct{}{}
+		uniqueCurrencies = append(uniqueCurrencies, currency)
+	}
+
+	const query = `
+		WITH requested AS (
+			SELECT DISTINCT currency
+			FROM unnest($1::text[]) AS input(currency)
+		),
+		common_date AS (
+			SELECT er.date
+			FROM uranus.exchange_rate er
+			JOIN requested r ON r.currency = er.currency
+			WHERE er.date <= $2
+			GROUP BY er.date
+			HAVING COUNT(DISTINCT er.currency) = (
+				SELECT COUNT(*) FROM requested
+			)
+			ORDER BY er.date DESC
+			LIMIT 1
+		)
+		SELECT
+			er.date,
+			er.currency,
+			er.rate
+		FROM uranus.exchange_rate er
+		JOIN common_date cd ON cd.date = er.date
+		JOIN requested r ON r.currency = er.currency
+		ORDER BY er.currency
+	`
+
+	rows, err := tx.Query(
+		ctx,
+		query,
+		uniqueCurrencies,
+		date,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("get exchange rates: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var rate ExchangeRate
+
+		if err := rows.Scan(
+			&rate.Date,
+			&rate.Currency,
+			&rate.Rate,
+		); err != nil {
+			return nil, fmt.Errorf("scan exchange rate: %w", err)
+		}
+
+		rates[rate.Currency] = rate
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read exchange rates: %w", err)
+	}
+
+	if len(rates) == 0 {
+		return nil, pgx.ErrNoRows
+	}
+
+	return rates, nil
+}
+
 // GetExchangeRate returns the latest available exchange rate for the
 // specified currency on or before the given date.
 //

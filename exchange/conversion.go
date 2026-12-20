@@ -3,7 +3,6 @@ package exchange
 import (
 	"fmt"
 	"math"
-	"strings"
 )
 
 // Convert converts an amount from one currency to another.
@@ -32,14 +31,31 @@ func Convert(
 		return 0, fmt.Errorf("invalid target exchange rate: %w", err)
 	}
 
-	return amount / from_rate.Rate * to_rate.Rate, nil
+	if from_rate.Date.IsZero() || to_rate.Date.IsZero() {
+		return 0, fmt.Errorf("exchange rate date is missing")
+	}
+
+	if from_rate.Date.Format("2006-01-02") !=
+		to_rate.Date.Format("2006-01-02") {
+		return 0, fmt.Errorf(
+			"exchange rates have different reference dates: %s and %s",
+			from_rate.Date.Format("2006-01-02"),
+			to_rate.Date.Format("2006-01-02"),
+		)
+	}
+
+	result := amount / from_rate.Rate * to_rate.Rate
+
+	if math.IsNaN(result) || math.IsInf(result, 0) {
+		return 0, fmt.Errorf("conversion result is not finite")
+	}
+
+	return result, nil
 }
 
 func validateExchangeRate(rate ExchangeRate) error {
-	currency := strings.TrimSpace(rate.Currency)
-
-	if len(currency) != 3 || currency != strings.ToUpper(currency) {
-		return fmt.Errorf("invalid currency code %q", rate.Currency)
+	if err := validateCurrencyCode(rate.Currency); err != nil {
+		return err
 	}
 
 	if math.IsNaN(rate.Rate) || math.IsInf(rate.Rate, 0) || rate.Rate <= 0 {
@@ -48,6 +64,20 @@ func validateExchangeRate(rate ExchangeRate) error {
 			rate.Rate,
 			rate.Currency,
 		)
+	}
+
+	return nil
+}
+
+func validateCurrencyCode(currency string) error {
+	if len(currency) != 3 {
+		return fmt.Errorf("invalid currency code %q", currency)
+	}
+
+	for _, char := range currency {
+		if char < 'A' || char > 'Z' {
+			return fmt.Errorf("invalid currency code %q", currency)
+		}
 	}
 
 	return nil
