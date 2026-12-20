@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/sndcds/uranus/app"
 )
 
 // StoreExchangeRates stores exchange rates in PostgreSQL.
@@ -38,7 +37,6 @@ func StoreExchangeRates(
 	batch := &pgx.Batch{}
 
 	for _, rate := range rates {
-		app.Debugf("Storing exchange rate for %v", rate)
 		batch.Queue(
 			query,
 			rate.Date,
@@ -49,15 +47,25 @@ func StoreExchangeRates(
 	}
 
 	results := tx.SendBatch(ctx, batch)
-	defer results.Close()
 
 	for range rates {
 		if _, err := results.Exec(); err != nil {
-			return fmt.Errorf(
-				"store exchange rate: %w",
-				err,
-			)
+			closeErr := results.Close()
+
+			if closeErr != nil {
+				return fmt.Errorf(
+					"execute exchange rate batch: %w (also failed to close batch: %v)",
+					err,
+					closeErr,
+				)
+			}
+
+			return fmt.Errorf("execute exchange rate batch: %w", err)
 		}
+	}
+
+	if err := results.Close(); err != nil {
+		return fmt.Errorf("close exchange rate batch: %w", err)
 	}
 
 	return nil
